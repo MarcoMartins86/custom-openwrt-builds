@@ -61,6 +61,8 @@ OUT="$(python3 "$Q/ser.py" sh 180 \
 	'i=0; while [ $i -lt 40 ] && [ ! -f /mnt/data/rrd/'"${ROUTER_NAME}"'/diskhealth-sda/temperature.rrd ]; do sleep 2; i=$((i+1)); done' \
 	'[ $i -lt 40 ] || f="$f disk-health-graph"' \
 	'[ -z "'"${CONTAINER_UPDATE_DAY}"'" ] || grep -q "compose update" /etc/crontabs/root || f="$f no-container-update"' \
+	'P="'"${NETPROBE_PING}"'"; i=0; while [ -n "$P" ] && [ $i -lt 30 ] && ! grep -qs " net | " /mnt/data/log/netprobe.log; do sleep 2; i=$((i+1)); done' \
+	'[ $i -lt 30 ] && [ "$(uci -q get netprobe.main.ping)" = "$P" ] || f="$f netprobe"' \
 	'if [ -z "$f" ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL:$f"; fi')"
 case "$OUT" in
 	*"SMOKE PASS"*) f="" ;;

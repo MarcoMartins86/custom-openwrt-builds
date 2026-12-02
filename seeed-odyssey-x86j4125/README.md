@@ -17,7 +17,7 @@ What the router does once flashed:
 | Containers | Docker, with OpenWrt's firewall as the only firewall | `99-docker_config` |
 | Home automation | Home Assistant as a container, with a Zigbee stick | `99-homeassistant_config` |
 | File sharing | One open SMB folder, `\\odyssey\share` | `99-ksmbd_config` |
-| Monitoring | Statistics graphs with history on disk, nlbwmon, the system log kept on disk too, the SSD's health watched and graphed | `99-statistics_config`, `99-nlbwmon_config`, `99-log_config`, `99-smart_config` |
+| Monitoring | Statistics graphs with history on disk, nlbwmon, the system log kept on disk too, the SSD's health watched and graphed, a minute-by-minute record of pings, traffic and an access point's radio | `99-statistics_config`, `99-nlbwmon_config`, `99-log_config`, `99-smart_config`, `99-netprobe_config` |
 | Access | LuCI over HTTPS only, SSH with keys only; LuCI, Home Assistant and other devices' pages by name under the dynamic DNS one, with a Let's Encrypt certificate | `99-uci_config`, `99-acme_config`, `99-sites_config` |
 | VPN | WireGuard server on UDP 51820, found through a dynamic DNS name | `99-wireguard_config`, `99-ddns_config` |
 | Wi-Fi | A protected 2.4 GHz network, switched off | `99-wifi_config` |
@@ -110,6 +110,8 @@ inside double quotes still on `$`, `\` and backticks.
 | `HOME_ASSISTANT_NAME` | `ha` | Its name under `DDNS_HOST`, with the certificate |
 | `ZIGBEE_DEVICE` | `/dev/ttyUSB0` | Zigbee stick handed to Home Assistant; empty for none |
 | `CONTAINER_UPDATE_DAY` | `15` | Day of the month on which the containers get their newest images; empty for never |
+| `NETPROBE_PING` | `1.1.1.1` | Addresses the [network probe](#network-probe) pings every minute, separated by spaces; empty for none |
+| `NETPROBE_AP` | (empty) | OpenWrt access point whose radio the [network probe](#network-probe) reads every minute; empty for none |
 | `LUCI_THEME` | `argon` | Theme LuCI starts with |
 
 Private settings, which only make sense in `private/.env`:
@@ -245,6 +247,55 @@ them; it also works by hand. The image an update replaces stays for about two mo
 go back to. A restart or a flash updates nothing, as the images are kept on the data
 partition.
 
+## Network probe
+
+When something was slow, the question is where: the internet, the cable to an access point,
+or its Wi-Fi. The network probe (`/usr/libexec/netprobe`) keeps a minute-by-minute record to
+look back at, in `/mnt/data/log/netprobe.log`, about a week of it (past 4 MB the file
+becomes `netprobe.log.old`). Each minute it pings the addresses in `NETPROBE_PING` five
+times with 1400-byte packets and writes their loss and average/maximum round trip in ms,
+with the traffic of that minute to and from the LAN and the internet in kB:
+
+```
+2026-12-02 22:52:21 net | 1.1.1.1 0% 10/11 | .2 0% 1/1 | .155 0% 4/4 | lan down 289k up 120k | wan down 311k up 88k
+```
+
+Devices on the LAN show as the last number of their address. A device that dozes, such as
+a phone or a printer, answers late by habit; one that stays awake, such as a smart plug,
+tells more.
+
+With an OpenWrt access point in `NETPROBE_AP`, it also reads that access point's radio every
+minute: how busy the channel was, and what share of it went to receiving and sending, the
+noise floor, and for each client the frames sent to it, the retries per frame (`r`), the
+frames given up on (`f`), its signal and the rate of the last frame, with `+` and `-` for
+clients that joined or left:
+
+```
+2026-12-02 22:14:41 air busy 53% rx 4% tx 28% nf -95 | .207 tx 1256 r 51% f 0 -31 130.0/mcs15 | .155 tx 9 r 0% f 0 -44 65.0/mcs7 | +.180
+```
+
+It logs in to the access point with a key of its own, which may only run the loop that
+prints these figures. The first start makes the key, `/mnt/data/netprobe/id_ed25519`, and
+writes its public half to the system log and to `id_ed25519.pub` next to it. On the access
+point, add it to `/etc/dropbear/authorized_keys` with the loop in front, where `phy0-ap0` is
+the access point's Wi-Fi interface as `iw dev` lists it:
+
+```
+command="while :; do echo @ $(date +%s); iw dev phy0-ap0 survey dump; iw dev phy0-ap0 station dump; echo @@; sleep 60; done",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA… root@odyssey
+```
+
+Then accept the access point's host key once, on the router:
+`HOME=/mnt/data/netprobe dbclient -i /mnt/data/netprobe/id_ed25519 root@<access point>`,
+answer `y`, and stop it with Ctrl+C once the figures appear. From then on the probe connects
+by itself, also after the access point restarts; why its last session ended is in
+`/tmp/netprobe.ssh`. The key and the host key are on the data partition, so flashes keep
+both. Whatever the access point prints between a line `@dbg` and the `@@`, such as a debug
+build's radio driver state, goes unchanged to `/mnt/data/log/radiodbg.log`, after a line
+with the time (past 128 MB the file becomes `radiodbg.log.old`).
+
+The addresses are in `/etc/config/netprobe`, so they can be changed without a flash:
+`uci add_list netprobe.main.ping=192.168.2.3; uci commit netprobe; /etc/init.d/netprobe reload`.
+
 ## Test
 
 `test/smoke.sh` boots the built image in QEMU and checks that the first boot did its job.
@@ -338,7 +389,7 @@ flashes carry it over.
 |---|---|---|
 | Boot | 16 MB | Boot loader and kernel |
 | Root | 2 GB | The system. Fixed size, rewritten by every flash |
-| Data | From the 4 GB mark to the end of the disk | Docker, statistics history, the system log, adblock's and banIP's lists, the shared folder. Mounted at `/mnt/data` |
+| Data | From the 4 GB mark to the end of the disk | Docker, statistics history, the system log, the network probe's records and key, adblock's and banIP's lists, the shared folder. Mounted at `/mnt/data` |
 
 The data partition is created on the first boot and only formatted if it does not already
 exist, so it survives reflashing. Every boot checks it with e2fsck before mounting it: a

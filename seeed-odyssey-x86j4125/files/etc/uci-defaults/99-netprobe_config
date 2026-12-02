@@ -1,0 +1,13 @@
+# The network probe's addresses, from NETPROBE_PING and NETPROBE_AP; see "Network probe"
+# in the README. /etc/init.d/netprobe reads them.
+. /etc/build.env
+touch /etc/config/netprobe
+uci -q delete netprobe.main
+uci -q batch << EOI
+set netprobe.main=netprobe
+set netprobe.main.ap="${NETPROBE_AP}"
+EOI
+for address in ${NETPROBE_PING}; do
+	uci add_list netprobe.main.ping="${address}"
+done
+uci commit netprobe
