@@ -1,0 +1,153 @@
+#!/bin/sh
+# A minute-by-minute record of how the network performs, to look back at after something
+# was slow. /etc/init.d/netprobe runs it twice, with the addresses in /etc/config/netprobe:
+#   netprobe ping <address>...  pings each address 5 times with 1400-byte packets and counts
+#                     the LAN and WAN traffic: one "net" line a minute in LOG, with each
+#                     address's loss and average/maximum round trip in ms
+#   netprobe radio <address>    reads an OpenWrt access point's radio figures over one SSH
+#                     session that stays open, with a key that may only run the loop that
+#                     prints them (see "Network probe" in the README): one "air" line a
+#                     minute in LOG with the channel use and noise, each client's frames,
+#                     retries, drops, signal and rate, and clients joining (+) or leaving (-).
+#                     Whatever the access point adds between "@dbg" and "@@" goes unchanged
+#                     to DBGLOG, after a "@ <time>" line.
+# LOG moves to LOG.old past 4 MB, about a week; DBGLOG to DBGLOG.old past 128 MB.
+# Devices on the LAN show as the last number of their address, such as .2, or as the first
+# half of their MAC when they have none.
+
+LOG=/mnt/data/log/netprobe.log
+DBGLOG=/mnt/data/log/radiodbg.log
+DIR=/mnt/data/netprobe
+# The LAN's addresses without their last number, such as 192.168.2
+NET="$(uci -q get network.lan.ipaddr)"
+NET="${NET%/*}"
+NET="${NET%.*}"
+
+rotate() {
+	[ -f ${LOG} ] && [ "$(wc -c < ${LOG})" -gt 4194304 ] && mv ${LOG} ${LOG}.old
+}
+
+bytes() {
+	cat /sys/class/net/$1/statistics/$2_bytes 2> /dev/null || echo 0
+}
+
+label() {
+	case "$1" in
+		"${NET}".*) echo ".${1#"${NET}".}" ;;
+		*) echo "$1" ;;
+	esac
+}
+
+# procd stops a service by ending this shell alone: what it started has to go with it, or
+# a restart leaves the old SSH session writing next to the new one. Commands run in the
+# background with a wait, so that the signal is acted on at once.
+trap 'kill $(pgrep -P $$) 2> /dev/null; exit 0' TERM INT
+
+mode="$1"
+shift
+case "${mode}" in
+ping)
+	lr=$(bytes br-lan rx); lt=$(bytes br-lan tx); wr=$(bytes eth1 rx); wt=$(bytes eth1 tx)
+	while :; do
+		start=$(date +%s)
+		for t in "$@"; do
+			ping -q -c 5 -s 1400 -W 2 ${t} > /tmp/netprobe.${t} 2>&1 &
+		done
+		wait
+		nlr=$(bytes br-lan rx); nlt=$(bytes br-lan tx); nwr=$(bytes eth1 rx); nwt=$(bytes eth1 tx)
+		# Loss, then average/maximum round trip in ms
+		line="$(date '+%F %T') net"
+		for t in "$@"; do
+			line="${line} | $(label ${t}) $(awk '
+				/packet loss/ { for (i = 1; i <= NF; i++) if ($i ~ /%$/) l = $i }
+				/round-trip/ { split($4, a, "/"); r = sprintf("%.0f/%.0f", a[2], a[3]) }
+				END { print (l ? l : "?") " " (r ? r : "-") }' /tmp/netprobe.${t})"
+		done
+		# kB in the minute: to and from the LAN's clients, from and to the internet
+		line="${line} | lan down $(((nlt - lt) / 1024))k up $(((nlr - lr) / 1024))k"
+		line="${line} | wan down $(((nwr - wr) / 1024))k up $(((nwt - wt) / 1024))k"
+		lr=${nlr}; lt=${nlt}; wr=${nwr}; wt=${nwt}
+		rotate
+		echo "${line}" >> ${LOG}
+		sleep $((60 - ($(date +%s) - start) % 60)) &
+		wait
+	done
+	;;
+radio)
+	# Each snapshot runs from "@ <time>" to "@@": the survey of the channel in use, then
+	# every client. Figures are counted since the last snapshot. Why a session ended is in
+	# /tmp/netprobe.ssh.
+	dbclient -i ${DIR}/id_ed25519 -T -K 30 root@$1 2> /tmp/netprobe.ssh | awk -v logf=${LOG} -v dbgf=${DBGLOG} -v net="${NET}." '
+		function label(m,   a) {
+			if (m in ip) return ip[m]
+			split(m, a, ":")
+			return a[1] ":" a[2] ":" a[3]
+		}
+		function emit(   l, line, m, d, f, r, a) {
+			delete ip
+			while ((getline l < "/proc/net/arp") > 0) {
+				split(l, a, " ")
+				if (a[4] ~ /:/) {
+					if (index(a[1], net) == 1) a[1] = "." substr(a[1], length(net) + 1)
+					ip[tolower(a[4])] = a[1]
+				}
+			}
+			close("/proc/net/arp")
+			d = ca - pca
+			line = strftime("%Y-%m-%d %H:%M:%S") " air"
+			if (pca && d > 0)
+				line = line sprintf(" busy %d%% rx %d%% tx %d%%", 100 * (cb - pcb) / d, 100 * (cr - pcr) / d, 100 * (ct - pct) / d)
+			line = line " nf " nf
+			for (m in tp) {
+				if (!(m in ptp)) { line = line " | +" label(m); continue }
+				f = tf[m] - ptf[m]
+				if (tp[m] - ptp[m] <= 0 && f <= 0) continue
+				r = (tp[m] > ptp[m]) ? 100 * (tr[m] - ptr[m]) / (tp[m] - ptp[m]) : 0
+				line = line sprintf(" | %s tx %d r %d%% f %d %s %s", label(m), tp[m] - ptp[m], r, f, sg[m], br[m])
+			}
+			for (m in ptp) if (!(m in tp)) line = line " | -" label(m)
+			system("[ -f " logf " ] && [ \"$(wc -c < " logf ")\" -gt 4194304 ] && mv " logf " " logf ".old")
+			print line >> logf
+			close(logf)
+			delete ptp; delete ptr; delete ptf
+			for (m in tp) { ptp[m] = tp[m]; ptr[m] = tr[m]; ptf[m] = tf[m] }
+			pca = ca; pcb = cb; pcr = cr; pct = ct
+		}
+		/^@ / { delete tp; delete tr; delete tf; delete sg; delete br; use = 0; next }
+		/^@dbg/ {
+			dbg = 1
+			system("[ -f " dbgf " ] && [ \"$(wc -c < " dbgf ")\" -gt 134217728 ] && mv " dbgf " " dbgf ".old")
+			print "@ " strftime("%Y-%m-%d %H:%M:%S") >> dbgf
+			next
+		}
+		/^@@/ { if (dbg) { close(dbgf); dbg = 0 }; emit(); next }
+		dbg { print >> dbgf; next }
+		/\[in use\]/ { use = 1 }
+		/^[[:space:]]*frequency:/ && !/\[in use\]/ { use = 0 }
+		use && /noise:/ { nf = $2 }
+		use && /channel active time:/ { ca = $4 }
+		use && /channel busy time:/ { cb = $4 }
+		use && /channel receive time:/ { cr = $4 }
+		use && /channel transmit time:/ { ct = $4 }
+		/^Station / { m = tolower($2); use = 0; next }
+		/tx packets:/ { tp[m] = $3 }
+		/tx retries:/ { tr[m] = $3 }
+		/tx failed:/ { tf[m] = $3 }
+		/^[[:space:]]*signal:/ { sg[m] = $2 }
+		# The rate of the last frame sent to the client, in Mbit/s, with its MCS if HT
+		/tx bitrate:/ {
+			br[m] = $3
+			if (match($0, /MCS [0-9]+/)) br[m] = br[m] "/mcs" substr($0, RSTART + 4, RLENGTH - 4)
+		}
+	' &
+	wait
+	# The access point is away (restarting, or flashed): try again in a while, not every
+	# few seconds
+	sleep 30 &
+	wait
+	;;
+*)
+	echo "usage: $0 ping <address>... | radio <address>" >&2
+	exit 1
+	;;
+esac
