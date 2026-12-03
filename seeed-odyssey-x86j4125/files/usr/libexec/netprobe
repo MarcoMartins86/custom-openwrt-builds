@@ -1,6 +1,6 @@
 #!/bin/sh
 # A minute-by-minute record of how the network performs, to look back at after something
-# was slow. /etc/init.d/netprobe runs it twice, with the addresses in /etc/config/netprobe:
+# was slow. /etc/init.d/netprobe runs it with the addresses in /etc/config/netprobe:
 #   netprobe ping <address>...  pings each address 5 times with 1400-byte packets and counts
 #                     the LAN and WAN traffic: one "net" line a minute in LOG, with each
 #                     address's loss and average/maximum round trip in ms
@@ -11,12 +11,19 @@
 #                     retries, drops, signal and rate, and clients joining (+) or leaving (-).
 #                     Whatever the access point adds between "@dbg" and "@@" goes unchanged
 #                     to DBGLOG, after a "@ <time>" line.
-# LOG moves to LOG.old past 4 MB, about a week; DBGLOG to DBGLOG.old past 128 MB.
+#   netprobe syslog <address>   keeps an OpenWrt device's system log in SYSLOG-<address>,
+#                     once for each device, over an SSH session like the one above: the
+#                     whole log at every connection, then each line as it comes. Lines
+#                     already kept are left out, so the lines the device logged while away
+#                     arrive once it is back.
+# LOG moves to LOG.old past 4 MB, about a week; DBGLOG to DBGLOG.old past 128 MB; each
+# device's log to its .old past 1 MB, as the router's own.
 # Devices on the LAN show as the last number of their address, such as .2, or as the first
 # half of their MAC when they have none.
 
 LOG=/mnt/data/log/netprobe.log
 DBGLOG=/mnt/data/log/radiodbg.log
+SYSLOG=/mnt/data/log/messages
 DIR=/mnt/data/netprobe
 # The LAN's addresses without their last number, such as 192.168.2
 NET="$(uci -q get network.lan.ipaddr)"
@@ -146,8 +153,80 @@ radio)
 	sleep 30 &
 	wait
 	;;
+syslog)
+	# The device sends "@boot <id>", its whole log, "@@", then each new line, starting with
+	# the last 10 again so that none falls between the two; logread -t makes every line
+	# unique with its time in ms. What is kept already comes from the files themselves:
+	# the boot of the last "--- boot" line, and the last line. A new boot of the device
+	# starts with a "--- boot" line; lines its log ran over while away leave a "--- lost"
+	# line. Why a session ended is in /tmp/netprobe.ssh.<address>.
+	dbclient -i ${DIR}/id_ed25519 -T -K 30 root@$1 2> /tmp/netprobe.ssh.$1 | awk -v f=${SYSLOG}-$1 -v max=1048576 '
+		function now() {
+			return strftime("%Y-%m-%d %H:%M:%S")
+		}
+		function state(l,   a) {
+			if (l ~ /^--- boot /) {
+				split(l, a, " ")
+				boot = a[3]
+			} else if (l !~ /^--- /)
+				last = l
+		}
+		function put(l) {
+			if (size > max) {
+				close(f)
+				system("mv " f " " f ".old")
+				# Each file names its boot, for the next connection to find
+				print "--- boot " boot " (continued)" >> f
+				size = 0
+			}
+			print l >> f
+			fflush(f)
+			size += length(l) + 1
+		}
+		BEGIN {
+			while ((getline l < (f ".old")) > 0)
+				state(l)
+			close(f ".old")
+			while ((getline l < f) > 0) {
+				state(l)
+				size += length(l) + 1
+			}
+			close(f)
+		}
+		NR == 1 && /^@boot / { nb = $2; next }
+		!live && $0 == "@@" {
+			live = 1
+			from = 1
+			if (nb != boot) {
+				boot = nb
+				put("--- boot " boot " (read " now() ")")
+			} else if (n && last != "") {
+				for (i = n; i > 0; i--)
+					if (b[i] == last)
+						break
+				if (i)
+					from = i + 1
+				else
+					put("--- lost: the log on the device ran over while away (read " now() ")")
+			}
+			for (i = from; i <= n; i++)
+				put(b[i])
+			for (i = (n > 10 ? n - 9 : 1); i <= n; i++)
+				seen[b[i]] = 1
+			catching = 1
+			next
+		}
+		!live { b[++n] = $0; next }
+		catching && ($0 in seen) { next }
+		{ catching = 0; put($0) }
+	' &
+	wait
+	# The device is away: try again in a while, as above
+	sleep 30 &
+	wait
+	;;
 *)
-	echo "usage: $0 ping <address>... | radio <address>" >&2
+	echo "usage: $0 ping <address>... | radio <address> | syslog <address>" >&2
 	exit 1
 	;;
 esac
