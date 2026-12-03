@@ -17,7 +17,7 @@ What the router does once flashed:
 | Containers | Docker, with OpenWrt's firewall as the only firewall | `99-docker_config` |
 | Home automation | Home Assistant as a container, with a Zigbee stick | `99-homeassistant_config` |
 | File sharing | One open SMB folder, `\\odyssey\share` | `99-ksmbd_config` |
-| Monitoring | Statistics graphs with history on disk, nlbwmon, the system log kept on disk too, the SSD's health watched and graphed, a minute-by-minute record of pings, traffic and an access point's radio | `99-statistics_config`, `99-nlbwmon_config`, `99-log_config`, `99-smart_config`, `99-netprobe_config` |
+| Monitoring | Statistics graphs with history on disk, nlbwmon, the system log kept on disk too, the SSD's health watched and graphed, a minute-by-minute record of pings, traffic and an access point's radio, and a copy of other OpenWrt devices' system logs | `99-statistics_config`, `99-nlbwmon_config`, `99-log_config`, `99-smart_config`, `99-netprobe_config` |
 | Access | LuCI over HTTPS only, SSH with keys only; LuCI, Home Assistant and other devices' pages by name under the dynamic DNS one, with a Let's Encrypt certificate | `99-uci_config`, `99-acme_config`, `99-sites_config` |
 | VPN | WireGuard server on UDP 51820, found through a dynamic DNS name | `99-wireguard_config`, `99-ddns_config` |
 | Wi-Fi | A protected 2.4 GHz network, switched off | `99-wifi_config` |
@@ -112,6 +112,7 @@ inside double quotes still on `$`, `\` and backticks.
 | `CONTAINER_UPDATE_DAY` | `15` | Day of the month on which the containers get their newest images; empty for never |
 | `NETPROBE_PING` | `1.1.1.1` | Addresses the [network probe](#network-probe) pings every minute, separated by spaces; empty for none |
 | `NETPROBE_AP` | (empty) | OpenWrt access point whose radio the [network probe](#network-probe) reads every minute; empty for none |
+| `NETPROBE_SYSLOG` | (empty) | OpenWrt devices whose system log the [network probe](#network-probe) keeps, separated by spaces; empty for none |
 | `LUCI_THEME` | `argon` | Theme LuCI starts with |
 
 Private settings, which only make sense in `private/.env`:
@@ -292,6 +293,23 @@ by itself, also after the access point restarts; why its last session ended is i
 both. Whatever the access point prints between a line `@dbg` and the `@@`, such as a debug
 build's radio driver state, goes unchanged to `/mnt/data/log/radiodbg.log`, after a line
 with the time (past 128 MB the file becomes `radiodbg.log.old`).
+
+For each OpenWrt device in `NETPROBE_SYSLOG`, it keeps the device's system log in
+`/mnt/data/log/messages-<address>` (past 1 MB the file becomes `messages-<address>.old`), so
+that what a device logged survives its restarts, and what it logged while it could not be
+reached arrives once it is back. It logs in with the same key, which on the device may
+only run the command that prints its log, in `/etc/dropbear/authorized_keys` there:
+
+```
+command="echo @boot $(cat /proc/sys/kernel/random/boot_id); logread -t; echo @@; exec logread -f -t -l 10",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA… root@odyssey
+```
+
+Then accept the device's host key once, as for the access point. At every connection the
+device sends its whole log, and the probe keeps the lines it does not have yet: `logread -t`
+adds the time in ms to each line, which makes every line unique. A line `--- boot <id>`
+marks each new start of the device, and `--- lost` a gap where the device's own log, kept
+in its memory, ran over before the probe could read it. Why the last session ended is in
+`/tmp/netprobe.ssh.<address>`.
 
 The addresses are in `/etc/config/netprobe`, so they can be changed without a flash:
 `uci add_list netprobe.main.ping=192.168.2.3; uci commit netprobe; /etc/init.d/netprobe reload`.

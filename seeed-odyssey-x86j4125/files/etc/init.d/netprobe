@@ -1,19 +1,21 @@
 #!/bin/sh /etc/rc.common
 # The network probe, see /usr/libexec/netprobe and "Network probe" in the README. What it
-# pings and which access point it reads come from /etc/config/netprobe. Its records go to
-# the data partition only, and it does not start without one.
+# pings, which access point it reads and whose system logs it keeps come from
+# /etc/config/netprobe. Its records go to the data partition only, and it does not start
+# without one.
 
 START=99
 USE_PROCD=1
 DIR=/mnt/data/netprobe
 
 start_service() {
-	local ping ap
+	local ping ap syslog address
 
 	grep -q " /mnt/data " /proc/mounts || return 0
 	config_load netprobe
 	config_get ping main ping
 	config_get ap main ap
+	config_get syslog main syslog
 
 	if [ -n "${ping}" ]; then
 		procd_open_instance ping
@@ -22,22 +24,31 @@ start_service() {
 		procd_close_instance
 	fi
 
-	[ -n "${ap}" ] || return 0
-	# The key the access point lets run its loop and nothing else. It lives on the data
-	# partition, as does the access point's host key in .ssh/known_hosts, so that flashes
-	# keep both.
+	[ -n "${ap}${syslog}" ] || return 0
+	# The key the access point and the devices let run one command and nothing else. It
+	# lives on the data partition, as do their host keys in .ssh/known_hosts, so that
+	# flashes keep both.
 	mkdir -p "${DIR}/.ssh"
 	chmod 700 "${DIR}"
 	if [ ! -s "${DIR}/id_ed25519" ]; then
 		dropbearkey -t ed25519 -f "${DIR}/id_ed25519" > /dev/null 2>&1
 		dropbearkey -y -f "${DIR}/id_ed25519" | grep '^ssh-ed25519' > "${DIR}/id_ed25519.pub"
-		logger -t netprobe "new key for ${ap}, to allow there as the README says: $(cat "${DIR}/id_ed25519.pub")"
+		logger -t netprobe "new key for ${ap} ${syslog}, to allow there as the README says: $(cat "${DIR}/id_ed25519.pub")"
 	fi
-	procd_open_instance radio
-	procd_set_param command /usr/libexec/netprobe radio "${ap}"
-	procd_set_param env HOME="${DIR}"
-	procd_set_param respawn 3600 5 0
-	procd_close_instance
+	if [ -n "${ap}" ]; then
+		procd_open_instance radio
+		procd_set_param command /usr/libexec/netprobe radio "${ap}"
+		procd_set_param env HOME="${DIR}"
+		procd_set_param respawn 3600 5 0
+		procd_close_instance
+	fi
+	for address in ${syslog}; do
+		procd_open_instance "syslog-${address}"
+		procd_set_param command /usr/libexec/netprobe syslog "${address}"
+		procd_set_param env HOME="${DIR}"
+		procd_set_param respawn 3600 5 0
+		procd_close_instance
+	done
 }
 
 service_triggers() {

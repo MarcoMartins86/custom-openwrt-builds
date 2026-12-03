@@ -63,6 +63,8 @@ OUT="$(python3 "$Q/ser.py" sh 180 \
 	'[ -z "'"${CONTAINER_UPDATE_DAY}"'" ] || grep -q "compose update" /etc/crontabs/root || f="$f no-container-update"' \
 	'P="'"${NETPROBE_PING}"'"; i=0; while [ -n "$P" ] && [ $i -lt 30 ] && ! grep -qs " net | " /mnt/data/log/netprobe.log; do sleep 2; i=$((i+1)); done' \
 	'[ $i -lt 30 ] && [ "$(uci -q get netprobe.main.ping)" = "$P" ] || f="$f netprobe"' \
+	'S="'"${NETPROBE_SYSLOG}"'"; [ "$(uci -q get netprobe.main.syslog)" = "$S" ] || f="$f netprobe-syslog"' \
+	'for a in $S; do ubus call service list | grep -q "\"syslog-$a\"" || f="$f netprobe-syslog-$a"; done' \
 	'if [ -z "$f" ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL:$f"; fi')"
 case "$OUT" in
 	*"SMOKE PASS"*) f="" ;;
