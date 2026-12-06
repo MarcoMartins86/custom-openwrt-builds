@@ -96,6 +96,7 @@ _find_first_bit
 _find_next_bit
 _kstrtoul
 _printk
+_totalram_pages
 add_device_randomness
 add_hwgenerator_randomness
 aead_exit_geniv

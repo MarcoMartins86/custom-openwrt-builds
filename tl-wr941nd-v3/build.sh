@@ -96,14 +96,19 @@ fi
 cat "${KERNEL_CONFIG}" >> "${SRC}/target/linux/ath79/tiny/config-default"
 # Fixes for the kernel join OpenWrt's own pending kernel patches. Those in
 # kernel-patches/hack/ change one of OpenWrt's kernel hacks, so they join the hacks, which
-# come after. The copies from an earlier build are the only files there that are not
-# OpenWrt's, and go first.
+# come after. Those in mac80211-patches/ join OpenWrt's patches for the Wi-Fi stack, in the
+# folder of the same name. The copies from an earlier build are the only files there that
+# are not OpenWrt's, and go first.
 KERNEL_VERSION="$(sed -n 's/^KERNEL_PATCHVER:=//p' "${SRC}/target/linux/ath79/Makefile")"
 PENDING="${SRC}/target/linux/generic/pending-${KERNEL_VERSION}"
 HACK="${SRC}/target/linux/generic/hack-${KERNEL_VERSION}"
-git -C "${SRC}" clean -fq -- "${PENDING}" "${HACK}"
+MAC80211="${SRC}/package/kernel/mac80211/patches"
+git -C "${SRC}" clean -fq -- "${PENDING}" "${HACK}" "${MAC80211}"
 cp "${HERE}"/kernel-patches/*.patch "${PENDING}/"
 cp "${HERE}"/kernel-patches/hack/*.patch "${HACK}/"
+for dir in "${HERE}"/mac80211-patches/*/; do
+	cp "${dir}"*.patch "${MAC80211}/$(basename "${dir}")/"
+done
 
 # Every package comes from OpenWrt's own tree, so the package feeds are left out
 mkdir -p "${HERE}/dl"
