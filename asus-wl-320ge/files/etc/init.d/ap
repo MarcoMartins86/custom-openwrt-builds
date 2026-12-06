@@ -10,10 +10,6 @@ USE_PROCD=1
 
 start_service() {
 	[ -s /etc/hostapd.conf ] || return 0
-	# The Wi-Fi queues may hold 16 MB by default, all of this device's memory: when the air
-	# is slower than the traffic coming in, they would fill it. 512 KB still buffers over
-	# 100 ms at the radio's best.
-	iw phy phy0 set txq memory_limit 524288
 	. /etc/build.env
 	conf=/etc/hostapd.conf
 	[ "${REPEATER}" = 1 ] && [ -s /etc/wpa_supplicant-uplink.conf ] && conf=/var/run/hostapd.conf

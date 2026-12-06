@@ -85,6 +85,7 @@ _find_first_bit
 _find_next_bit
 _kstrtoul
 _printk
+_totalram_pages
 aead_register_instance
 alloc_netdev_dummy
 alloc_netdev_mqs
