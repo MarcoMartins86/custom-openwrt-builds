@@ -39,6 +39,7 @@ The inputs are all in this folder:
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without the phylink one, 25.12.6 sets up none of the switch's ports; without the bridge one, netifd makes no bridge in this kernel. Those in `hack/` change one of OpenWrt's own kernel hacks and go after them: the module guard keeps module code where an erratum of the CPU cannot hit it |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, added to OpenWrt's own patches for it in the folder of the same name: its transmit queues hold at most 1/32 of the memory |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image, mainly the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the access point's host key, which the first build makes. Not in the repo |
@@ -51,7 +52,7 @@ docker compose run --rm builder
 
 `build.sh` runs in OpenWrt's SDK container for the release, which brings every tool OpenWrt's
 build needs. It checks out OpenWrt's source at the release's tag into `openwrt/`, applies
-`patches/`, `kernel-patches/` and `kernel.config`, configures the build from `openwrt.config`, and builds
+`patches/`, `kernel-patches/`, `mac80211-patches/` and `kernel.config`, configures the build from `openwrt.config`, and builds
 everything, the toolchain first. The first build takes about 15 minutes on 20 cores and
 fills about 10 GB; later ones only redo what changed. The source archives stay in `dl/`.
 Both folders can be deleted at any time.
@@ -158,7 +159,7 @@ OpenWrt's profile for the v4, which differs only in its switch; the last change 
 | Root file system in blocks of 32 KB instead of 64, for [memory](#memory) | | +81 |
 | The v3's switch driver (DSA) with the kernel parts it needs, less VLAN support, which its switch does without | +20 | +56 |
 | Kernel exports kept only for the image's modules (`ksyms-keep.txt`), and the kernel without PCI, GPIO from user space, multicast snooping in the bridge, policy routing, partition tables, an initial RAM disk and jffs2, which settings not kept do without | −292 | −2 |
-| **The image now** | **1,231** | **1,999** |
+| **The image now** | **1,231** | **1,998** |
 
 That leaves 353 KB to spare.
 
@@ -188,6 +189,7 @@ The 32 MB of memory is the tighter limit, so the image spends flash where that s
 | The system log keeps 64 KB instead of 128 KB (`99-uci_config`) | up to 64 KB | none |
 | The kernel's small-memory allocator and tables (`kernel.config`) | not measured | none |
 | Kernel exports kept only for the image's modules, and the kernel without PCI, GPIO from user space, multicast snooping, policy routing, partition tables, an initial RAM disk and jffs2 (`kernel.config`) | 916 KB more memory for the system, and 2.7 MB more available after boot, measured on the device | none: 292 KB less |
+| The Wi-Fi transmit queues hold at most 1/32 of the memory, 893 KB, instead of 4 MB (`mac80211-patches/`) | up to 3.1 MB, when the Wi-Fi is slower than the traffic coming in; see [Good to know](#good-to-know) | none |
 | Swap compressed in memory (zram) | what it compresses, when memory runs short | 37 KB |
 
 On the device, with everything running, hostapd included, about 16 MB is available a
@@ -201,7 +203,6 @@ Measured and left for later:
 
 | Change | Saves | Costs |
 |---|---|---|
-| Wi-Fi transmit queues capped at 1 MB instead of 4 MB, with `iw phy … set txq memory_limit` at every boot | up to 3 MB, under heavy traffic | Little: 1 MB is still about 80 ms of traffic at the radio's full speed |
 | Wi-Fi driver with 128 receive buffers instead of 256, by a patch | 0.3 to 0.5 MB | Frames lost at the radio's full speed |
 | Kernel without its messages | its code and the 32 KB | No kernel log at all |
 | No ntpd, or no login prompt on the serial port | 52 or 44 KB | A clock that is wrong in the logs, or no login with a serial adapter |
@@ -344,6 +345,17 @@ new release. What worked on a v3:
   so it mainly guards a module that gets no contiguous memory and goes to the vmalloc area,
   which starts at a segment too. It is the patch written for OpenWrt's 6.18 kernel, which
   applies to this one unchanged; drop it once OpenWrt has it.
+- **Wi-Fi queues and memory**: mac80211 lets the transmit queues of a radio without 802.11ac
+  hold 4 MB, an eighth of this access point's memory. When the Wi-Fi is slower than the
+  traffic coming in over the cable, they fill up and take memory the rest of the system
+  needs. `mac80211-patches/subsys/306-…` caps them at 1/32 of the memory, 914,432 bytes here.
+  Measured on the device with a 90 Mbit/s UDP flood to a Wi-Fi client, four rounds of each:
+  with about 10 MB available, the 4 MB queues filled up once and 31% of the flood was lost;
+  with the cap no round lost more than 0.2%. With memory filled until about 3.5 MB was
+  available, 4 MB lost 37 and 39%, the cap 35 and 9%: the Ethernet driver ran out of buffers
+  in every round there, so the cap makes running out rarer, not impossible. TCP downloads
+  ran at the same speed either way. It is a patch proposed for OpenWrt's main branch, which
+  applies to 25.12.6 unchanged; drop it once OpenWrt has it.
 - **No LuCI**: there is no room for it. Settings change with a new image; a change over SSH
   with `uci` lasts until the next restart.
 - **No package manager**: everything comes with a new image.
