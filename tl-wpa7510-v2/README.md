@@ -40,6 +40,7 @@ The inputs are all in this folder:
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, added to OpenWrt's own patches for it in the folder of the same name: its transmit queues hold at most 1/32 of the memory |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image: the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the extender's host key, which the first build makes. Not in the repo |
@@ -56,11 +57,11 @@ Or with Docker, in OpenWrt's SDK container, which brings every tool the build ne
 docker compose run --rm builder
 ```
 
-`build.sh` checks out the fork at the commit in `.env` into `openwrt/`, applies `patches/`
-and `kernel.config`, configures the build from `openwrt.config`, and builds everything, the
-toolchain first. The first build takes about 15 minutes on 20 cores and fills about 10 GB;
-later ones only redo what changed. The source archives stay in `dl/`. Both folders can be
-deleted at any time.
+`build.sh` checks out the fork at the commit in `.env` into `openwrt/`, applies `patches/`,
+`kernel-patches/`, `mac80211-patches/` and `kernel.config`, configures the build from
+`openwrt.config`, and builds everything, the toolchain first. The first build takes about
+15 minutes on 20 cores and fills about 10 GB; later ones only redo what changed. The source
+archives stay in `dl/`. Both folders can be deleted at any time.
 
 The build stops when `make defconfig` or the kernel leaves out a line of `openwrt.config` or
 `kernel.config`, as both drop what they cannot set without a word. It ends by printing the
@@ -157,9 +158,10 @@ measured on the device's branch, in bytes:
 | Buttons and LEDs as on TP-Link's firmware, and more `bcmplc` commands; the kernel only differs from one build to the next | −268 | +2,588 |
 | Failsafe starts the powerline chip with the pairing kept with the settings | +12 | +140 |
 | The fix for the boot crash in its reviewed form: most of the memory before the kernel's code given back, module code kept out of such places too, the old workarounds dropped, list checks back on ([Good to know](#good-to-know)) | +13,141 | +2,568 |
-| **The image now** | **1,989,797** | **2,273,276** |
+| Wi-Fi transmit queues that hold at most 1/32 of the memory (`mac80211-patches/`, [Good to know](#good-to-know)) | −20 | +156 |
+| **The image now** | **1,989,777** | **2,273,432** |
 
-That leaves 1,831,775 bytes, 1.8 MB, for the settings.
+That leaves 1,831,639 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -374,3 +376,17 @@ an install from the web page, which changes it.
   most of that memory back, and keeps the code of modules out of such places too. With
   that, the kernel's list checks (`LIST_HARDENED`), which OpenWrt turned off for this chip
   after these crashes, are on again.
+- **Wi-Fi queues and memory**: mac80211 lets the transmit queues of the 5 GHz radio, an
+  802.11ac one, hold 16 MB, and those of the 2.4 GHz radio 4 MB: together more than the
+  extender has free. When the Wi-Fi is slower than the traffic coming in over the powerline,
+  they fill up. `mac80211-patches/subsys/306-…` caps them at 1/32 of the memory, 1,870,080
+  bytes here, on both radios. Measured on the device with a 90 Mbit/s UDP flood to a client
+  on 5 GHz kept to the two lowest 802.11ac rates (about 56 Mbit/s), four rounds of each: the
+  16 MB queue filled every time and took the memory available from about 18 MB down to
+  between 2.9 and 4 MB, while with the cap it stayed at 18 MB, at the same speed and delay
+  and about the same loss (37% against 36%, what the client cannot take either way); TCP
+  downloads ran at the same speed with both. With memory filled first, the 16 MB
+  queue ran the extender out of memory: the kernel ended netifd, hostapd and logd, the Wi-Fi
+  was gone until procd had started them again, and 97% of the flood was lost. The cap, in the
+  same conditions, kept the flood at 56 Mbit/s. It is a patch proposed for OpenWrt's main
+  branch; drop it once the fork has it.

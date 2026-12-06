@@ -104,11 +104,16 @@ else
 fi
 KERNEL_VERSION="$(sed -n 's/^KERNEL_PATCHVER:=//p' "${SRC}/target/linux/ramips/Makefile")"
 cat "${KERNEL_CONFIG}" >> "${SRC}/target/linux/ramips/mt7620/config-${KERNEL_VERSION}"
-# Fixes for the kernel join OpenWrt's own pending kernel patches. The copies from an earlier
-# build are the only files there that are not OpenWrt's, and go first.
+# Fixes for the kernel join OpenWrt's own pending kernel patches. Those in mac80211-patches/
+# join OpenWrt's patches for the Wi-Fi stack, in the folder of the same name. The copies from
+# an earlier build are the only files there that are not OpenWrt's, and go first.
 PENDING="${SRC}/target/linux/generic/pending-${KERNEL_VERSION}"
-git -C "${SRC}" clean -fq -- "${PENDING}"
+MAC80211="${SRC}/package/kernel/mac80211/patches"
+git -C "${SRC}" clean -fq -- "${PENDING}" "${MAC80211}"
 cp "${HERE}"/kernel-patches/*.patch "${PENDING}/"
+for dir in "${HERE}"/mac80211-patches/*/; do
+	cp "${dir}"*.patch "${MAC80211}/$(basename "${dir}")/"
+done
 
 # Every package comes from OpenWrt's own tree, so the package feeds are left out
 mkdir -p "${HERE}/dl"

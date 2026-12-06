@@ -81,6 +81,7 @@ _find_first_bit
 _find_first_zero_bit
 _find_next_bit
 _printk
+_totalram_pages
 aead_exit_geniv
 aead_geniv_alloc
 aead_init_geniv
