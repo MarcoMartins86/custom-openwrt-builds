@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+# The radio keeps the calibration it has in NVRAM from the factory. The nvram package's
+# version of this script takes the WL-320gE, board type 0x467, for a Linksys WRT54G: it
+# writes Linksys values over the radio's (pa0b0, pa0b1, pa0b2, pa0maxpwr) and the RAM
+# settings, and sets opo to 0 at every boot. None of its fixes is for this board.
+# Replaces the nvram package's version.
+
+START=02
+
+boot() {
+	:
+}
