@@ -15,9 +15,10 @@ What the access point does once flashed:
 | Area | Setup | Configured in |
 |---|---|---|
 | Network | The Ethernet port and the Wi-Fi are one bridge in the main router's network, which hands out the addresses. The access point itself is at `192.168.2.3/24`, with `192.168.2.1` as gateway and DNS. No DHCP or DNS server, no firewall, no IPv6 | `99-uci_config` |
-| Wi-Fi | One 2.4 GHz network with WPA2 on a fixed channel, or as a repeater the uplink's. hostapd runs on its own from `/etc/hostapd.conf`, which build.sh writes from the settings; OpenWrt's Wi-Fi scripts are left out, so a hook hands the access point to netifd as a bridge port whenever the LAN comes up, and a restart of netifd no longer leaves it out. The radio's queues are capped at 512 KB of the 16 MB | `build.sh`, `files/etc/init.d/ap`, `files/etc/hotplug.d/iface/50-ap-bridge` |
+| Wi-Fi | One 2.4 GHz network with WPA2 on a fixed channel, or as a repeater the uplink's. hostapd runs on its own from `/etc/hostapd.conf`, which build.sh writes from the settings; OpenWrt's Wi-Fi scripts are left out, so a hook hands the access point to netifd as a bridge port whenever the LAN comes up, and a restart of netifd no longer leaves it out. The radio's transmit queues hold at most 408 KB, 1/32 of the memory | `build.sh`, `files/etc/init.d/ap`, `files/etc/hotplug.d/iface/50-ap-bridge`, `mac80211-patches/subsys/306-…` |
 | Repeater | With `REPEATER=1`, the access point also joins a Wi-Fi as a client on a second interface (`sta0`), and `relayd` ties that uplink to the bridge, so its clients reach the main router over the air without a cable. The one radio carries both on one channel, which the access point takes from the uplink: it starts once the uplink has joined, on its channel, and stops when the uplink has been gone for 20 seconds, which frees the radio for the uplink to find the network on any channel. Both use the radio's one address: the radio acknowledges frames for that address only | `build.sh`, `files/etc/init.d/repeater`, `files/usr/sbin/follow-uplink` |
 | Settings | Stateless: everything comes from the image. `/etc` gets a RAM overlay at every boot and the rest stays the read-only squashfs; nothing writes to the flash outside a firmware upgrade, and a change made on the access point is gone after a restart | `files/lib/preinit/80_mount_root`, `kernel.config` |
+| Radio calibration | The radio keeps the calibration it has in NVRAM from the factory. OpenWrt's nvram start script takes this board, board type 0x467, for a Linksys WRT54G and writes Linksys values over it, so the image replaces that script with one that does nothing; see [Good to know](#good-to-know) for a device that ran an older image | `files/etc/init.d/nvram` |
 | Restart | Every day at 04:00, with about a minute without Wi-Fi: about 3.7 MB are available after boot and about 1 MB less after a day. There is no cron daemon; the service reads the clock, and acts only once the clock has been set from the network, never in the first hour after a start | `files/etc/init.d/restart`, `files/etc/init.d/sysntpd` |
 | Access | SSH with keys only. The host key is made once by build.sh and comes with the image, so it stays the same | `99-uci_config`, `build.sh` |
 | Memory | Swap compressed in memory (zram), a trimmed kernel, small buffers and tables; see [Memory](#memory) | `kernel.config`, `kernel-patches/`, `mac80211-patches/` |
@@ -225,3 +226,22 @@ halfway leaves half an image, and then only the boot loader's recovery mode take
   and pings at 38–40 ms, without a restart. TCP downloads ran at the same speed with both.
   It is a patch proposed for OpenWrt's main branch, which applies to 25.12.6 unchanged; drop
   it once OpenWrt has it.
+- Older images let OpenWrt's nvram start script overwrite the radio's calibration in NVRAM
+  at their first boot, with a Linksys WRT54G's values: `pa0b0`, `pa0b1` and `pa0b2`, from
+  which b43 estimates its transmit power, and `pa0maxpwr`, its limit, 19.5 dBm instead of
+  18.5. It also set `opo` to 0, which only Broadcom's own driver reads. The boot loader's
+  defaults hold the factory values too. On a device that ran such an image, this puts them
+  back, and the radio uses them from the next boot:
+
+  ```sh
+  for k in pa0b0 pa0b1 pa0b2 pa0maxpwr opo; do
+  	v="$(tr '\0' '\n' < /dev/mtdblock0 | grep -m 1 "^$k=")" && nvram set "$v"
+  done
+  nvram commit
+  ```
+
+  The RAM settings the script changed as well (`sdram_init`, `sdram_ncdl`) stay as they
+  are: the boot loader sets up the memory with them, and the device has run fine on them.
+  On the device here, the factory values changed nothing measurable: as a repeater, its
+  uplink heard it within 1 dB of before, as much as the signal in the other direction
+  moved between the two measurements, at 54 Mbit/s either way.
