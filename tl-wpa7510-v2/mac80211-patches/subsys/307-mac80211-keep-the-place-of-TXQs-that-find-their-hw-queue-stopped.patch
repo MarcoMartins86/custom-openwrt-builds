@@ -13,30 +13,36 @@ soon as one more is, that TXQ goes first at every wake: while one
 station downloads, the others on the AC only get a frame through when
 its TXQ happens to run empty.
 
-On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with one station
-downloading at about 28 Mbit/s, best-effort pings to a second station
-had a median of 216 ms, a 95th percentile of 1.3 s and 28% loss, while
-voice pings, on another hardware queue, had a median of 21 ms.
+On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with three stations
+downloading, best-effort pings to a fourth station had a median of
+302 ms and 24% loss, while voice pings, on another hardware queue, had a
+median of 36 ms. With one station downloading, they had a median of
+50 ms and a 95th percentile of 270 ms.
 
 Keep a TXQ that sent nothing because its hardware queue is stopped aside
 during the round, and put it back at the head of the schedule after the
 round, in its order, so it goes first at the next wake. Such a TXQ is
 the one ieee80211_tx_dequeue() marked dirty for the wake. Every other
 TXQ returns to the tail as before, and a TXQ whose hardware queue still
-runs is served in the same round as before.
+runs is served in the same round as before. With airtime fairness,
+ieee80211_return_txq() already puts a station's TXQ back at the head
+and the airtime deficit decides the order, so such TXQs are left to it.
 
-With this, the same pings had a median of 28 ms, a 95th percentile of
-51 ms and no loss, at the same download rate. Two stations downloading
-at once now take turns at each wake: with an 802.11n station and a much
-slower one, the slower one gets more airtime than before, and the total
-rate was 20-38% lower in three tests. Their airtime shares still added
-up to about one, so aggregation still works: rt2800 takes the frames of
-an aggregate from anywhere in its queue.
+With this, the same pings had a median of 60 ms and no loss with three
+stations downloading, and a median of 29 ms and a 95th percentile of
+43 ms with one. The stations now take turns at each wake, so a slower
+one gets more airtime than before, and the total rate drops: 15.6 Mbit/s
+instead of 18.0 with three stations (two 802.11n, one 802.11g), 17.3
+instead of 18.5 and 15.8 instead of 19.2 with two of them. One station
+alone still downloaded at 31 Mbit/s. Aggregation still works: rt2800
+takes the frames of an aggregate from anywhere in its queue. Downloads
+ran for 60 s, three times with three stations.
 
-This only acts while a hardware queue is stopped, and only in the
-generic handler; drivers with their own wake_tx_queue handler are not
-affected. Of the drivers on the generic handler, ath11k and ath12k stop
-their queues only while they recover from a firmware crash.
+This only acts while a hardware queue is stopped, only in the generic
+handler, and not for stations under airtime fairness; drivers with their
+own wake_tx_queue handler are not affected. Of the drivers on the
+generic handler, ath11k and ath12k stop their queues only while they
+recover from a firmware crash.
 
 A TXQ kept aside can still be unlinked while it waits, when its station
 goes away or into power save: ieee80211_txq_purge() and the power save
@@ -44,8 +50,8 @@ path do that with list_del_init() under active_txq_lock[ac], which also
 guards the list it is kept on. Removing one of two downloading stations
 mid-transfer eight times (low-ACK disassociation by hostapd, station
 delete, the station leaving) gave no warning, the other station kept
-downloading, and pings to a third station had a median under 60 ms and
-no loss after each removal.
+downloading, and pings to a third station had a median under 50 ms after
+each removal; where some were lost, as many voice pings were lost too.
 
 Assisted-by: Claude:claude-opus-5-5
 ---
@@ -68,7 +74,7 @@ Assisted-by: Claude:claude-opus-5-5
  
  	while (1) {
  		skb = ieee80211_tx_dequeue(&local->hw, queue);
-@@ -298,7 +299,38 @@
+@@ -298,7 +299,45 @@
  			break;
  
  		drv_tx(local, &control, skb);
@@ -83,7 +89,9 @@ Assisted-by: Claude:claude-opus-5-5
 + * place: put it on @waiting, which goes back to the head of the schedule.
 + * Returned to the tail instead, it would get behind the TXQ that filled the
 + * hardware queue, and find the queue full again at every wake.
-+ * ieee80211_tx_dequeue() marks such a TXQ dirty.
++ * ieee80211_tx_dequeue() marks such a TXQ dirty. With airtime fairness,
++ * ieee80211_return_txq() puts a station's TXQ back at the head already, and
++ * the airtime deficit decides the order.
 + */
 +static bool wake_tx_keep_place(struct ieee80211_local *local,
 +			       struct ieee80211_txq *queue,
@@ -93,6 +101,11 @@ Assisted-by: Claude:claude-opus-5-5
 +	bool keep;
 +
 +	if (!test_bit(IEEE80211_TXQ_DIRTY, &txqi->flags))
++		return false;
++
++	if (queue->sta && local->airtime_flags &&
++	    wiphy_ext_feature_isset(local->hw.wiphy,
++				    NL80211_EXT_FEATURE_AIRTIME_FAIRNESS))
 +		return false;
 +
 +	spin_lock_bh(&local->active_txq_lock[queue->ac]);
@@ -107,7 +120,7 @@ Assisted-by: Claude:claude-opus-5-5
  }
  
  /* wake_tx_queue handler for driver not implementing a custom one*/
-@@ -308,16 +340,24 @@
+@@ -308,16 +347,24 @@
  	struct ieee80211_local *local = hw_to_local(hw);
  	struct ieee80211_sub_if_data *sdata = vif_to_sdata(txq->vif);
  	struct ieee80211_txq *queue;

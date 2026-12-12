@@ -40,7 +40,7 @@ The inputs are all in this folder:
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
-| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download and frees what it holds when it restarts, and one download no longer holds up the other devices on 2.4 GHz |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download and frees what it holds when it restarts, and the devices on 2.4 GHz share its airtime, so one download no longer holds up the others |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image: the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the extender's host key, which the first build makes. Not in the repo |
@@ -161,10 +161,10 @@ measured on the device's branch, in bytes:
 | Wi-Fi transmit queues that hold at most 1/32 of the memory (`mac80211-patches/`, [Good to know](#good-to-know)) | −20 | +156 |
 | The 2.4 GHz radio keeps sending when a station leaves in the middle of a download (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +16 |
 | A restart of the 2.4 GHz radio frees the frames it held and leaves nothing that can hang it (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +228 |
-| One download no longer holds up the other devices on 2.4 GHz (`mac80211-patches/subsys/307-…`, [Good to know](#good-to-know)) | 0 | +1,248 |
-| **The image now** | **1,989,777** | **2,274,924** |
+| The devices on 2.4 GHz share its airtime, and one download no longer holds up the others (`mac80211-patches/subsys/307-…`, `rt2x00/632-…`, [Good to know](#good-to-know)) | 0 | +1,032 |
+| **The image now** | **1,989,777** | **2,274,708** |
 
-That leaves 1,830,147 bytes, 1.8 MB, for the settings.
+That leaves 1,830,363 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -427,17 +427,28 @@ an install from the web page, which changes it.
 - **One download no longer holds up the other devices**: mac80211 hands the 2.4 GHz radio's
   driver (rt2800) the frames of each station in turn, until the driver's queue is full. A
   station that found the queue full got nothing, but still went to the back of the line,
-  behind the one that had filled it. The driver stops taking frames when fewer than 7 of
-  its 64 places are free, and takes more as soon as one frame has gone out, so while one
-  device downloaded, the others hardly got a turn on 2.4 GHz. Measured on the device with a laptop downloading at about 28 Mbit/s: pings to the LG
-  washer, also on 2.4 GHz, took 216 ms (median), 1.3 seconds at the 95th percentile, and 28%
-  were lost; voice calls, on a queue of their own, were fine. `mac80211-patches/subsys/307-…`
-  lets a station that found the queue full keep its place, so it goes first next time: the
-  same pings then took 28 ms, 51 ms at the 95th percentile, and none were lost, at the same
-  download speed. Taking one of two downloading laptops off the extender in the middle,
-  eight times in different ways, left the other one downloading and the washer's pings
-  under 60 ms with none lost after each one. The cost shows when two devices download at
-  once at very different speeds: they now take turns, so the slower one gets more airtime
-  than before, and together they got 20-38% less than without the change (a laptop's
-  802.11n Wi-Fi against an 802.11g USB adapter, and twice against a second 802.11n laptop
-  with a weaker signal). It is not proposed anywhere yet; it goes to mainline Linux later.
+  behind the one that had filled it. The driver stops taking frames when fewer than 7 of its
+  64 places are free, and takes more as soon as one frame has gone out, so while one device
+  downloaded, the others hardly got a turn on 2.4 GHz. `mac80211-patches/rt2x00/632-…` makes
+  the driver report the airtime of every frame it sends, so mac80211 shares the airtime
+  between the devices that have something to receive (airtime fairness): a device that keeps
+  the queue full gives up its turn once it has had its share. `subsys/307-…` lets a station
+  that found the queue full keep its place, so it goes first next time. It leaves stations to
+  airtime fairness where that is on, so it only acts for drivers that report no airtime, or
+  here if airtime fairness is switched off. Measured on the device with 60 s downloads to a
+  PC (802.11n), a second laptop (802.11n, weaker signal) and an 802.11g USB adapter, while
+  the Odyssey pinged the LG washer, also on 2.4 GHz: with all three downloading, the pings
+  took 302 ms (median) and 24% were lost without the patches, and 49 ms with 1.5% lost with
+  them; with the PC and the USB adapter, 326 ms and 30% against 43 ms and none; with the PC
+  alone, 270 ms at the 95th percentile against 40 ms. Voice calls, on a queue of their own,
+  were fine either way. The devices now get about the same airtime: a third each with all
+  three, 47% and 53% with the PC and the USB adapter. The cost is in throughput when several
+  download at once: together they got 17.1 Mbit/s instead of 18.0 with all three (six runs,
+  half of them without 307, which leaves stations alone here anyway, against three), 19.5
+  instead of 18.5 with the PC and the USB adapter, and 17.5 instead of 19.2 with the PC and
+  the laptop, single runs that varied by about 2 Mbit/s; the PC alone got 31.8 Mbit/s. 307
+  alone, as on a driver without airtime reporting, kept the pings about as short but gave
+  less: 15.6, 17.3 and 15.8 Mbit/s. Taking one of two downloading laptops off the extender in
+  the middle, eight times in different ways, with and without airtime fairness, left the
+  other one downloading and the washer's pings under 50 ms (median) after each one. The
+  patches are not proposed anywhere yet; they go to mainline Linux later.
