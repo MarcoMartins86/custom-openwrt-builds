@@ -6,10 +6,12 @@ schedule order: it pushes each one until ieee80211_tx_dequeue() returns
 nothing, then returns it to the tail of the schedule. Once the TXQ at the
 head has filled the hardware queue, the TXQs after it find the queue
 stopped, send nothing, and are returned to the tail all the same, behind
-the TXQ that filled it. With a driver that wakes its queue as soon as a
-slot or two is free, like rt2x00 at its ring threshold, that TXQ goes
-first at every wake: while one station downloads, the others on the AC
-only get a frame through when its TXQ happens to run empty.
+the TXQ that filled it. With a driver that wakes its queue as soon as
+one frame completes, like rt2x00, which stops a queue when fewer than a
+tenth of its entries are free (7 of 64 on rt2800soc) and wakes it as
+soon as one more is, that TXQ goes first at every wake: while one
+station downloads, the others on the AC only get a frame through when
+its TXQ happens to run empty.
 
 On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with one station
 downloading at about 28 Mbit/s, best-effort pings to a second station
@@ -18,17 +20,23 @@ voice pings, on another hardware queue, had a median of 21 ms.
 
 Keep a TXQ that sent nothing because its hardware queue is stopped aside
 during the round, and put it back at the head of the schedule after the
-round, in its order, so it goes first at the next wake. Every other TXQ
-returns to the tail as before, and a TXQ whose hardware queue still runs
-is served in the same round as before.
+round, in its order, so it goes first at the next wake. Such a TXQ is
+the one ieee80211_tx_dequeue() marked dirty for the wake. Every other
+TXQ returns to the tail as before, and a TXQ whose hardware queue still
+runs is served in the same round as before.
 
 With this, the same pings had a median of 28 ms, a 95th percentile of
 51 ms and no loss, at the same download rate. Two stations downloading
 at once now take turns at each wake: with an 802.11n station and a much
 slower one, the slower one gets more airtime than before, and the total
 rate was 20-38% lower in three tests. Their airtime shares still added
-up to about one, so aggregation still works. Drivers with their own
-wake_tx_queue handler are not affected.
+up to about one, so aggregation still works: rt2800 takes the frames of
+an aggregate from anywhere in its queue.
+
+This only acts while a hardware queue is stopped, and only in the
+generic handler; drivers with their own wake_tx_queue handler are not
+affected. Of the drivers on the generic handler, ath11k and ath12k stop
+their queues only while they recover from a firmware crash.
 
 A TXQ kept aside can still be unlinked while it waits, when its station
 goes away or into power save: ieee80211_txq_purge() and the power save
@@ -60,7 +68,7 @@ Assisted-by: Claude:claude-opus-5-5
  
  	while (1) {
  		skb = ieee80211_tx_dequeue(&local->hw, queue);
-@@ -298,7 +299,41 @@
+@@ -298,7 +299,38 @@
  			break;
  
  		drv_tx(local, &control, skb);
@@ -75,19 +83,16 @@ Assisted-by: Claude:claude-opus-5-5
 + * place: put it on @waiting, which goes back to the head of the schedule.
 + * Returned to the tail instead, it would get behind the TXQ that filled the
 + * hardware queue, and find the queue full again at every wake.
++ * ieee80211_tx_dequeue() marks such a TXQ dirty.
 + */
 +static bool wake_tx_keep_place(struct ieee80211_local *local,
 +			       struct ieee80211_txq *queue,
 +			       struct list_head *waiting)
 +{
 +	struct txq_info *txqi = to_txq_info(queue);
-+	unsigned long flags;
 +	bool keep;
 +
-+	spin_lock_irqsave(&local->queue_stop_reason_lock, flags);
-+	keep = local->queue_stop_reasons[queue->vif->hw_queue[queue->ac]];
-+	spin_unlock_irqrestore(&local->queue_stop_reason_lock, flags);
-+	if (!keep)
++	if (!test_bit(IEEE80211_TXQ_DIRTY, &txqi->flags))
 +		return false;
 +
 +	spin_lock_bh(&local->active_txq_lock[queue->ac]);
@@ -102,7 +107,7 @@ Assisted-by: Claude:claude-opus-5-5
  }
  
  /* wake_tx_queue handler for driver not implementing a custom one*/
-@@ -308,16 +343,24 @@
+@@ -308,16 +340,24 @@
  	struct ieee80211_local *local = hw_to_local(hw);
  	struct ieee80211_sub_if_data *sdata = vif_to_sdata(txq->vif);
  	struct ieee80211_txq *queue;

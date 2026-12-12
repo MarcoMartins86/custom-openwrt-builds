@@ -161,10 +161,10 @@ measured on the device's branch, in bytes:
 | Wi-Fi transmit queues that hold at most 1/32 of the memory (`mac80211-patches/`, [Good to know](#good-to-know)) | −20 | +156 |
 | The 2.4 GHz radio keeps sending when a station leaves in the middle of a download (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +16 |
 | A restart of the 2.4 GHz radio frees the frames it held and leaves nothing that can hang it (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +228 |
-| One download no longer holds up the other devices on 2.4 GHz (`mac80211-patches/subsys/307-…`, [Good to know](#good-to-know)) | 0 | +1,028 |
-| **The image now** | **1,989,777** | **2,274,704** |
+| One download no longer holds up the other devices on 2.4 GHz (`mac80211-patches/subsys/307-…`, [Good to know](#good-to-know)) | 0 | +1,248 |
+| **The image now** | **1,989,777** | **2,274,924** |
 
-That leaves 1,830,367 bytes, 1.8 MB, for the settings.
+That leaves 1,830,147 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -427,9 +427,9 @@ an install from the web page, which changes it.
 - **One download no longer holds up the other devices**: mac80211 hands the 2.4 GHz radio's
   driver (rt2800) the frames of each station in turn, until the driver's queue is full. A
   station that found the queue full got nothing, but still went to the back of the line,
-  behind the one that had filled it. The driver takes a frame or two at a time when its
-  queue is nearly full, so while one device downloaded, the others hardly got a turn on 2.4
-  GHz. Measured on the device with a laptop downloading at about 28 Mbit/s: pings to the LG
+  behind the one that had filled it. The driver stops taking frames when fewer than 7 of
+  its 64 places are free, and takes more as soon as one frame has gone out, so while one
+  device downloaded, the others hardly got a turn on 2.4 GHz. Measured on the device with a laptop downloading at about 28 Mbit/s: pings to the LG
   washer, also on 2.4 GHz, took 216 ms (median), 1.3 seconds at the 95th percentile, and 28%
   were lost; voice calls, on a queue of their own, were fine. `mac80211-patches/subsys/307-…`
   lets a station that found the queue full keep its place, so it goes first next time: the
