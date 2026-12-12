@@ -40,7 +40,7 @@ The inputs are all in this folder:
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
-| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, added to OpenWrt's own patches for it in the folder of the same name: its transmit queues hold at most 1/32 of the memory |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, added to OpenWrt's own patches for it in the folder of the same name: its transmit queues hold at most 1/32 of the memory, and one download no longer holds up the other devices on 2.4 GHz |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image: the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the extender's host key, which the first build makes. Not in the repo |
@@ -159,7 +159,8 @@ measured on the device's branch, in bytes:
 | Failsafe starts the powerline chip with the pairing kept with the settings | +12 | +140 |
 | The fix for the boot crash in its reviewed form: most of the memory before the kernel's code given back, module code kept out of such places too, the old workarounds dropped, list checks back on ([Good to know](#good-to-know)) | +13,141 | +2,568 |
 | Wi-Fi transmit queues that hold at most 1/32 of the memory (`mac80211-patches/`, [Good to know](#good-to-know)) | −20 | +156 |
-| **The image now** | **1,989,777** | **2,273,432** |
+| One download no longer holds up the other devices on 2.4 GHz (`mac80211-patches/subsys/307-…`, [Good to know](#good-to-know)) | 0 | +1,028 |
+| **The image now** | **1,989,777** | **2,274,460** |
 
 That leaves 1,831,639 bytes, 1.8 MB, for the settings.
 
@@ -390,3 +391,20 @@ an install from the web page, which changes it.
   was gone until procd had started them again, and 97% of the flood was lost. The cap, in the
   same conditions, kept the flood at 56 Mbit/s. It is a patch proposed for OpenWrt's main
   branch; drop it once the fork has it.
+- **One download no longer holds up the other devices**: mac80211 hands the 2.4 GHz radio's
+  driver (rt2800) the frames of each station in turn, until the driver's queue is full. A
+  station that found the queue full got nothing, but still went to the back of the line,
+  behind the one that had filled it. The driver takes a frame or two at a time when its
+  queue is nearly full, so while one device downloaded, the others hardly got a turn on 2.4
+  GHz. Measured on the device with a laptop downloading at about 28 Mbit/s: pings to the LG
+  washer, also on 2.4 GHz, took 216 ms (median), 1.3 seconds at the 95th percentile, and 28%
+  were lost; voice calls, on a queue of their own, were fine. `mac80211-patches/subsys/307-…`
+  lets a station that found the queue full keep its place, so it goes first next time: the
+  same pings then took 28 ms, 51 ms at the 95th percentile, and none were lost, at the same
+  download speed. Taking one of two downloading laptops off the extender in the middle,
+  eight times in different ways, left the other one downloading and the washer's pings
+  under 60 ms with none lost after each one. The cost shows when two devices download at
+  once at very different speeds: they now take turns, so the slower one gets more airtime
+  than before, and together they got 20-38% less than without the change (a laptop's
+  802.11n Wi-Fi against an 802.11g USB adapter, and twice against a second 802.11n laptop
+  with a weaker signal). It is not proposed anywhere yet; it goes to mainline Linux later.
