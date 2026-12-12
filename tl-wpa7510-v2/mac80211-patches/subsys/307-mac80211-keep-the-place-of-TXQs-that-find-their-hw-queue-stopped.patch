@@ -1,0 +1,125 @@
+From: Marco Martins <marcomartins86@gmail.com>
+Subject: [PATCH] wifi: mac80211: keep the place of TXQs that find their hw queue stopped
+
+ieee80211_handle_wake_tx_queue() serves the active TXQs of an AC in
+schedule order: it pushes each one until ieee80211_tx_dequeue() returns
+nothing, then returns it to the tail of the schedule. Once the TXQ at the
+head has filled the hardware queue, the TXQs after it find the queue
+stopped, send nothing, and are returned to the tail all the same, behind
+the TXQ that filled it. With a driver that wakes its queue as soon as a
+slot or two is free, like rt2x00 at its ring threshold, that TXQ goes
+first at every wake: while one station downloads, the others on the AC
+only get a frame through when its TXQ happens to run empty.
+
+On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with one station
+downloading at about 28 Mbit/s, best-effort pings to a second station
+had a median of 216 ms, a 95th percentile of 1.3 s and 28% loss, while
+voice pings, on another hardware queue, had a median of 21 ms.
+
+Keep a TXQ that sent nothing because its hardware queue is stopped aside
+during the round, and put it back at the head of the schedule after the
+round, in its order, so it goes first at the next wake. Every other TXQ
+returns to the tail as before, and a TXQ whose hardware queue still runs
+is served in the same round as before.
+
+With this, the same pings had a median of 28 ms, a 95th percentile of
+51 ms and no loss, at the same download rate. Two stations downloading
+at once now take turns at each wake: with an 802.11n station and a much
+slower one, the slower one gets more airtime than before, and the total
+rate was about 20-25% lower. Their airtime shares still added up to
+about one, so aggregation still works. Drivers with their own
+wake_tx_queue handler are not affected.
+
+Assisted-by: Claude:claude-opus-5-5
+---
+--- a/net/mac80211/util.c
++++ b/net/mac80211/util.c
+@@ -283,7 +283,7 @@
+ }
+ EXPORT_SYMBOL(ieee80211_ctstoself_duration);
+ 
+-static void wake_tx_push_queue(struct ieee80211_local *local,
++static bool wake_tx_push_queue(struct ieee80211_local *local,
+ 			       struct ieee80211_sub_if_data *sdata,
+ 			       struct ieee80211_txq *queue)
+ {
+@@ -291,6 +291,7 @@
+ 		.sta = queue->sta,
+ 	};
+ 	struct sk_buff *skb;
++	bool sent = false;
+ 
+ 	while (1) {
+ 		skb = ieee80211_tx_dequeue(&local->hw, queue);
+@@ -298,7 +299,41 @@
+ 			break;
+ 
+ 		drv_tx(local, &control, skb);
++		sent = true;
+ 	}
++
++	return sent;
++}
++
++/*
++ * A TXQ that could not send because its hardware queue is stopped keeps its
++ * place: put it on @waiting, which goes back to the head of the schedule.
++ * Returned to the tail instead, it would get behind the TXQ that filled the
++ * hardware queue, and find the queue full again at every wake.
++ */
++static bool wake_tx_keep_place(struct ieee80211_local *local,
++			       struct ieee80211_txq *queue,
++			       struct list_head *waiting)
++{
++	struct txq_info *txqi = to_txq_info(queue);
++	unsigned long flags;
++	bool keep;
++
++	spin_lock_irqsave(&local->queue_stop_reason_lock, flags);
++	keep = local->queue_stop_reasons[queue->vif->hw_queue[queue->ac]];
++	spin_unlock_irqrestore(&local->queue_stop_reason_lock, flags);
++	if (!keep)
++		return false;
++
++	spin_lock_bh(&local->active_txq_lock[queue->ac]);
++	keep = list_empty(&txqi->schedule_order) &&
++	       !test_bit(IEEE80211_TXQ_STOP, &txqi->flags) &&
++	       txq_has_queue(queue);
++	if (keep)
++		list_add_tail(&txqi->schedule_order, waiting);
++	spin_unlock_bh(&local->active_txq_lock[queue->ac]);
++
++	return keep;
+ }
+ 
+ /* wake_tx_queue handler for driver not implementing a custom one*/
+@@ -308,16 +343,24 @@
+ 	struct ieee80211_local *local = hw_to_local(hw);
+ 	struct ieee80211_sub_if_data *sdata = vif_to_sdata(txq->vif);
+ 	struct ieee80211_txq *queue;
++	LIST_HEAD(waiting);
++	u8 ac = txq->ac;
+ 
+ 	spin_lock(&local->handle_wake_tx_queue_lock);
+ 
+ 	/* Use ieee80211_next_txq() for airtime fairness accounting */
+-	ieee80211_txq_schedule_start(hw, txq->ac);
+-	while ((queue = ieee80211_next_txq(hw, txq->ac))) {
+-		wake_tx_push_queue(local, sdata, queue);
+-		ieee80211_return_txq(hw, queue, false);
++	ieee80211_txq_schedule_start(hw, ac);
++	while ((queue = ieee80211_next_txq(hw, ac))) {
++		if (wake_tx_push_queue(local, sdata, queue) ||
++		    !wake_tx_keep_place(local, queue, &waiting))
++			ieee80211_return_txq(hw, queue, false);
+ 	}
+-	ieee80211_txq_schedule_end(hw, txq->ac);
++	ieee80211_txq_schedule_end(hw, ac);
++
++	spin_lock_bh(&local->active_txq_lock[ac]);
++	list_splice(&waiting, &local->active_txqs[ac]);
++	spin_unlock_bh(&local->active_txq_lock[ac]);
++
+ 	spin_unlock(&local->handle_wake_tx_queue_lock);
+ }
+ EXPORT_SYMBOL(ieee80211_handle_wake_tx_queue);
