@@ -26,9 +26,18 @@ With this, the same pings had a median of 28 ms, a 95th percentile of
 51 ms and no loss, at the same download rate. Two stations downloading
 at once now take turns at each wake: with an 802.11n station and a much
 slower one, the slower one gets more airtime than before, and the total
-rate was about 20-25% lower. Their airtime shares still added up to
-about one, so aggregation still works. Drivers with their own
+rate was 20-38% lower in three tests. Their airtime shares still added
+up to about one, so aggregation still works. Drivers with their own
 wake_tx_queue handler are not affected.
+
+A TXQ kept aside can still be unlinked while it waits, when its station
+goes away or into power save: ieee80211_txq_purge() and the power save
+path do that with list_del_init() under active_txq_lock[ac], which also
+guards the list it is kept on. Removing one of two downloading stations
+mid-transfer eight times (low-ACK disassociation by hostapd, station
+delete, the station leaving) gave no warning, the other station kept
+downloading, and pings to a third station had a median under 60 ms and
+no loss after each removal.
 
 Assisted-by: Claude:claude-opus-5-5
 ---

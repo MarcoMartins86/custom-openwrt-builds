@@ -401,8 +401,10 @@ an install from the web page, which changes it.
   were lost; voice calls, on a queue of their own, were fine. `mac80211-patches/subsys/307-…`
   lets a station that found the queue full keep its place, so it goes first next time: the
   same pings then took 28 ms, 51 ms at the 95th percentile, and none were lost, at the same
-  download speed. The cost shows when two devices download at once at very different
-  speeds: they now take turns, so the slower one gets more airtime than before, and together
-  they got about 20-25% less than without the change (a laptop's 802.11n Wi-Fi against an
-  802.11g USB adapter, and against a second 802.11n laptop with a much weaker signal). It is
-  not proposed anywhere yet; it goes to mainline Linux later.
+  download speed. Taking one of two downloading laptops off the extender in the middle,
+  eight times in different ways, left the other one downloading and the washer's pings
+  under 60 ms with none lost after each one. The cost shows when two devices download at
+  once at very different speeds: they now take turns, so the slower one gets more airtime
+  than before, and together they got 20-38% less than without the change (a laptop's
+  802.11n Wi-Fi against an 802.11g USB adapter, and twice against a second 802.11n laptop
+  with a weaker signal). It is not proposed anywhere yet; it goes to mainline Linux later.
