@@ -38,7 +38,7 @@ The inputs are all in this folder:
 | `openwrt.config` | OpenWrt's build configuration, as far as it differs from the device's defaults: the packages left out, and the options of the kernel, Wi-Fi, SSH and command-line tools |
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
-| `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without the phylink one, 25.12.6 sets up none of the switch's ports; without the bridge one, netifd makes no bridge in this kernel. Those in `hack/` change one of OpenWrt's own kernel hacks and go after them: the module guard keeps module code where an erratum of the CPU cannot hit it |
+| `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without the phylink one, 25.12.6 sets up none of the switch's ports; without the bridge one, netifd makes no bridge in this kernel. Those in `hack/`, if any, change one of OpenWrt's own kernel hacks and go after them |
 | `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for it in the folder of the same name: the transmit queues hold at most 1/32 of the memory, and the Wi-Fi driver reads the radio's baseband registers until two reads agree |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image, mainly the first-boot scripts |
@@ -51,7 +51,8 @@ docker compose run --rm builder
 ```
 
 `build.sh` runs in OpenWrt's SDK container for the release, which brings every tool OpenWrt's
-build needs. It checks out OpenWrt's source at the release's tag into `openwrt/`, applies
+build needs. It checks out OpenWrt's source at the release's tag, or at `OPENWRT_COMMIT` on the
+release's branch, into `openwrt/`, applies
 `patches/`, `kernel-patches/`, `mac80211-patches/` and `kernel.config`, configures the build from `openwrt.config`, and builds
 everything, the toolchain first. The first build takes about 15 minutes on 20 cores and
 fills about 10 GB; later ones only redo what changed. The source archives stay in `dl/`.
@@ -103,6 +104,7 @@ inside double quotes still on `$`, `\` and backticks.
 | Setting | Default | What it sets |
 |---|---|---|
 | `OPENWRT_VERSION` | `25.12.6` | OpenWrt release to build |
+| `OPENWRT_COMMIT` | a commit of `openwrt-25.12` after 25.12.6 | A later commit of the release's branch to build instead of the tag, for fixes not in a release yet; empty for the tag. The image keeps the release's name, and its revision in `/etc/openwrt_release` names the commit. Once `OPENWRT_VERSION` moves to a release that has the commit, the build takes the tag |
 | `OPENWRT_GIT` | OpenWrt's GitHub repository | Where the source comes from |
 | `AP_NAME` | `wr941` | Host name |
 | `LAN_ADDRESS` | `192.168.2.2/24` | The access point's address and the size of the network. It has to be outside the range the main router hands out |
@@ -159,9 +161,9 @@ OpenWrt's profile for the v4, which differs only in its switch; the last change 
 | Root file system in blocks of 32 KB instead of 64, for [memory](#memory) | | +81 |
 | The v3's switch driver (DSA) with the kernel parts it needs, less VLAN support, which its switch does without | +20 | +56 |
 | Kernel exports kept only for the image's modules (`ksyms-keep.txt`), and the kernel without PCI, GPIO from user space, multicast snooping in the bridge, policy routing, partition tables, an initial RAM disk and jffs2, which settings not kept do without | −292 | −2 |
-| **The image now** | **1,231** | **1,998** |
+| **The image now** | **1,237** | **2,006** |
 
-That leaves 353 KB to spare.
+That leaves 339 KB to spare.
 
 Measured and left for later releases, which tend to grow:
 
@@ -258,8 +260,9 @@ as above. The run keeps the image's package list and the console of the Malta bo
 its SDK container ([renovate.json](../renovate.json)). The build then shows whether the new
 release still fits; see [Size](#size) for what is left to cut.
 
-The build is pinned to the release's tag, so two builds of the same release are the same.
-Package fixes between releases only come with the next release.
+The build is pinned to the release's tag, or to `OPENWRT_COMMIT` on the release's branch, so
+two builds with the same settings are the same. Fixes between releases come with the next
+release, or sooner with `OPENWRT_COMMIT` set to a commit that has them.
 
 ## Flash
 
@@ -340,11 +343,11 @@ new release. What worked on a v3:
   tests miss this, as they boot OpenWrt's Malta kernel, which has VLAN filtering.
 - **Module code and the CPU**: the AR9132's 24Kc core can save a wrong return address for an
   interrupt taken at the target of a jump in the first 32 KB of a 256 MB segment, and the
-  kernel then fails. `kernel-patches/hack/301-03-…` keeps the code of modules out of those
-  places. On this access point the kernel's own boot data fills the first 320 KB of memory,
-  so it mainly guards a module that gets no contiguous memory and goes to the vmalloc area,
-  which starts at a segment too. It is the patch written for OpenWrt's 6.18 kernel, which
-  applies to this one unchanged; drop it once OpenWrt has it.
+  kernel then fails. OpenWrt's own `hack-6.12/301-03-…`, on the 25.12 branch after 25.12.6,
+  keeps the code of modules out of those places. On this access point the kernel's own boot
+  data fills the first 320 KB of memory, so it mainly guards a module that gets no contiguous
+  memory and goes to the vmalloc area, which starts at a segment too. The 25.12.6 tag does not
+  have it, so an image of that tag alone goes without.
 - **Wi-Fi queues and memory**: mac80211 lets the transmit queues of a radio without 802.11ac
   hold 4 MB, an eighth of this access point's memory. When the Wi-Fi is slower than the
   traffic coming in over the cable, they fill up and take memory the rest of the system

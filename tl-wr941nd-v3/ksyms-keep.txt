@@ -65,7 +65,6 @@ __nla_parse
 __nla_validate
 __nlmsg_put
 __of_parse_phandle_with_args
-__pci_register_driver
 __phy_modify
 __platform_driver_register
 __pskb_pull_tail
@@ -198,7 +197,6 @@ ath9k_hw_stop_dma_queue
 ath9k_hw_stopdmarecv
 ath9k_hw_txstart
 ath9k_hw_updatetxtriglevel
-ath9k_hw_wait
 ath9k_hw_write_associd
 ath_bus_type_strings
 ath_gen_timer_isr
@@ -441,8 +439,6 @@ devres_release
 dfs_pattern_detector_init
 disable_irq
 dma_map_page_attrs
-dma_set_coherent_mask
-dma_set_mask
 dma_unmap_page_attrs
 dmam_alloc_attrs
 do_trace_netlink_extack
@@ -724,16 +720,6 @@ param_ops_charp
 param_ops_int
 param_ops_uint
 param_ops_ushort
-pci_read_config_byte
-pci_read_config_dword
-pci_set_master
-pci_unregister_driver
-pci_write_config_byte
-pci_write_config_dword
-pcie_capability_read_word
-pcim_enable_device
-pcim_iomap_regions
-pcim_iomap_table
 pcpu_alloc_noprof
 phy_attach_direct
 phy_attached_info_irq
@@ -931,6 +917,7 @@ tasklet_kill
 tasklet_setup
 timer_delete
 timer_delete_sync
+timer_shutdown_sync
 try_module_get
 uevent_next_seqnum
 unlock_page
