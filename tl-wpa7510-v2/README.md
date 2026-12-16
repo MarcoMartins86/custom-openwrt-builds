@@ -40,7 +40,7 @@ The inputs are all in this folder:
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
-| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, and the 2.4 GHz radio keeps sending when a station leaves in the middle of a download |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, and the 2.4 GHz radio keeps sending when a station leaves in the middle of a download and frees what it holds when it restarts |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image: the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the extender's host key, which the first build makes. Not in the repo |
@@ -160,9 +160,10 @@ measured on the device's branch, in bytes:
 | The fix for the boot crash in its reviewed form: most of the memory before the kernel's code given back, module code kept out of such places too, the old workarounds dropped, list checks back on ([Good to know](#good-to-know)) | +13,141 | +2,568 |
 | Wi-Fi transmit queues that hold at most 1/32 of the memory (`mac80211-patches/`, [Good to know](#good-to-know)) | −20 | +156 |
 | The 2.4 GHz radio keeps sending when a station leaves in the middle of a download (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +16 |
-| **The image now** | **1,989,777** | **2,273,448** |
+| A restart of the 2.4 GHz radio frees the frames it held and leaves nothing that can hang it (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +228 |
+| **The image now** | **1,989,777** | **2,273,676** |
 
-That leaves 1,831,639 bytes, 1.8 MB, for the settings.
+That leaves 1,831,395 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -404,7 +405,21 @@ an install from the web page, which changes it.
   after 250 ms with "Queue 2 failed to flush". Measured on the device with a laptop that
   left in the middle of a download or was dropped the way hostapd drops a station: without
   the patches the radio stopped in 2 of 2 departures; with them, 34 rounds gave no stop and
-  no warning. They cost one more read of memory for each frame sent and each timeout check,
-  and the flush after such a departure can end up to 0.75 seconds later; the frames queued
-  meanwhile would have waited behind those of the station that left anyway. They are patches
-  proposed for OpenWrt's main branch; drop them once the fork has them.
+  no warning, and so did 16 more with the three patches of the next entry added. They cost
+  one more read of memory for each frame sent and each timeout check, and the flush after
+  such a departure can end up to 0.75 seconds later; the frames queued meanwhile would have
+  waited behind those of the station that left anyway. They are patches proposed for
+  OpenWrt's main branch; drop them once the fork has them.
+- **What a 2.4 GHz restart leaves behind**: when the 2.4 GHz radio restarts, as the driver's
+  watchdog restarts it when its DMA engine stops, the driver left the frames still in its
+  transmit rings. Their memory was never freed, and their slots kept marks that, once the
+  radio was back, could make the driver's transmit-done work loop for ever: in one test that
+  hung the whole extender until its hardware watchdog reset it. `623-04-…` hands those
+  frames back when the radio goes off, `623-03-…` lets the driver report them as dropped
+  rather than as failed, and `623-05-…` keeps a mark left behind from starting that loop.
+  Reported as failed, the frames left for a device that was downloading got it disconnected
+  by hostapd for missing ACKs at each of 12 restarts; reported as dropped, at none of 12.
+  Measured on the device, restarts left up to 91 frames behind without the patches and none
+  with them; handing them back takes up to half a millisecond per restart, and they were
+  lost anyway. They belong to the same proposal for OpenWrt's main branch; drop them with
+  the others.
