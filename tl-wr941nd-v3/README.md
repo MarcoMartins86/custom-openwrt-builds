@@ -39,7 +39,7 @@ The inputs are all in this folder:
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without the phylink one, 25.12.6 sets up none of the switch's ports; without the bridge one, netifd makes no bridge in this kernel. Those in `hack/` change one of OpenWrt's own kernel hacks and go after them: the module guard keeps module code where an erratum of the CPU cannot hit it |
-| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, added to OpenWrt's own patches for it in the folder of the same name: its transmit queues hold at most 1/32 of the memory |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for it in the folder of the same name: the transmit queues hold at most 1/32 of the memory, and the Wi-Fi driver reads the radio's baseband registers until two reads agree |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image, mainly the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the access point's host key, which the first build makes. Not in the repo |
@@ -189,7 +189,7 @@ The 32 MB of memory is the tighter limit, so the image spends flash where that s
 | The system log keeps 64 KB instead of 128 KB (`99-uci_config`) | up to 64 KB | none |
 | The kernel's small-memory allocator and tables (`kernel.config`) | not measured | none |
 | Kernel exports kept only for the image's modules, and the kernel without PCI, GPIO from user space, multicast snooping, policy routing, partition tables, an initial RAM disk and jffs2 (`kernel.config`) | 916 KB more memory for the system, and 2.7 MB more available after boot, measured on the device | none: 292 KB less |
-| The Wi-Fi transmit queues hold at most 1/32 of the memory, 893 KB, instead of 4 MB (`mac80211-patches/`) | up to 3.1 MB, when the Wi-Fi is slower than the traffic coming in; see [Good to know](#good-to-know) | none |
+| The Wi-Fi transmit queues hold at most 1/32 of the memory, 895 KB, instead of 4 MB (`mac80211-patches/`) | up to 3.1 MB, when the Wi-Fi is slower than the traffic coming in; see [Good to know](#good-to-know) | none |
 | Swap compressed in memory (zram) | what it compresses, when memory runs short | 37 KB |
 
 On the device, with everything running, hostapd included, about 16 MB is available a
@@ -348,7 +348,7 @@ new release. What worked on a v3:
 - **Wi-Fi queues and memory**: mac80211 lets the transmit queues of a radio without 802.11ac
   hold 4 MB, an eighth of this access point's memory. When the Wi-Fi is slower than the
   traffic coming in over the cable, they fill up and take memory the rest of the system
-  needs. `mac80211-patches/subsys/306-…` caps them at 1/32 of the memory, 914,432 bytes here.
+  needs. `mac80211-patches/subsys/306-…` caps them at 1/32 of the memory, 916,224 bytes here.
   Measured on the device with a 90 Mbit/s UDP flood to a Wi-Fi client, four rounds of each:
   with about 10 MB available, the 4 MB queues filled up once and 31% of the flood was lost;
   with the cap no round lost more than 0.2%. With memory filled until about 3.5 MB was
@@ -356,6 +356,22 @@ new release. What worked on a v3:
   in every round there, so the cap makes running out rarer, not impossible. TCP downloads
   ran at the same speed either way. It is a patch proposed for OpenWrt's main branch, which
   applies to 25.12.6 unchanged; drop it once OpenWrt has it.
+- **A half-deaf radio**: the AR9132 now and then returns a baseband register with one to
+  three bytes zeroed: about one read in 590 while it transmits, one in 10,000 or fewer
+  otherwise. When the driver's noise immunity (ANI) changes such a register, it writes the
+  zeroed bytes back, and for FIND_SIG (0x9858) the receiver then stays half deaf until the
+  next chip reset: every client gets slow and retries, and the channel looks half busy. On
+  this access point that came back every few days, until a channel scan reset the chip.
+  `mac80211-patches/ath9k/357-…` reads the baseband registers of the AR5416, AR9100 and
+  AR9160 until two reads agree, at most eleven times as in Atheros's AR9170 firmware, and
+  logs `baseband register … unstable` if none do. That costs one more register read per
+  baseband read; later chips are not touched. It is a patch proposed for OpenWrt's main
+  branch, which applies to 25.12.6 unchanged; drop it once OpenWrt has it. 25.12's own
+  entropy patch (`543-ath9k_entropy_from_adc.patch`) reads 1,024 raw ADC samples from one
+  of those registers when the radio starts, and they differ on every read, so
+  `357-…` alone would read each eleven times and log them as unstable;
+  `mac80211-patches/ath9k/358-…` reads that register once. OpenWrt's main branch no longer
+  has the entropy patch: drop `358-…` with it.
 - **No LuCI**: there is no room for it. Settings change with a new image; a change over SSH
   with `uci` lasts until the next restart.
 - **No package manager**: everything comes with a new image.
