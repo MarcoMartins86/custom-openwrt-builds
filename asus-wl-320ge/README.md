@@ -37,7 +37,9 @@ This builds OpenWrt from its source in OpenWrt's SDK container, which brings the
 and puts the image in `binaries/`, with its checksum. The first build takes about 40
 minutes; the next ones only redo what changed. [build.sh](build.sh) does the work:
 
-- clones OpenWrt at the release's tag into `openwrt/`, with the downloads in `dl/`
+- clones OpenWrt at the release's tag into `openwrt/`, with the downloads in `dl/`, and checks
+  out `OPENWRT_COMMIT` of the release's branch instead while the tag does not have it (see
+  [.env](.env)); the image then keeps the release's name, and its revision names the commit
 - applies [patches/](patches) to it, adds [kernel.config](kernel.config) to the kernel's
   options, and copies [kernel-patches/](kernel-patches),
   [mac80211-patches/](mac80211-patches) and [netifd-patches/](netifd-patches) among

@@ -69,18 +69,31 @@ config_missing() {
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 JOBS="${JOBS:-$(nproc)}"
 
-# The source at the release's tag. A checkout from an earlier build is moved there, which
-# also undoes the changes below, and keeps what it built. The clone has the history, which
+# The source at the release's tag, or at OPENWRT_COMMIT on the release's branch while the
+# tag does not have it yet. A checkout from an earlier build is moved there, which also
+# undoes the changes below, and keeps what it built. The clone has the history, which
 # OpenWrt numbers some packages by, but only the files of the commits checked out.
 SRC="${HERE}/openwrt"
 TAG="v${OPENWRT_VERSION}"
 if [ -d "${SRC}/.git" ]; then
 	git -C "${SRC}" rev-parse -q --verify "refs/tags/${TAG}" > /dev/null ||
 		git -C "${SRC}" fetch origin tag "${TAG}"
-	git -C "${SRC}" -c advice.detachedHead=false checkout -f "${TAG}"
 else
 	git -c advice.detachedHead=false clone --filter=blob:none --branch "${TAG}" "${OPENWRT_GIT}" "${SRC}"
 fi
+REF="${TAG}"
+if [ -n "${OPENWRT_COMMIT}" ]; then
+	git -C "${SRC}" rev-parse -q --verify "${OPENWRT_COMMIT}^{commit}" > /dev/null ||
+		git -C "${SRC}" fetch origin "openwrt-${OPENWRT_VERSION%.*}"
+	if git -C "${SRC}" merge-base --is-ancestor "${OPENWRT_COMMIT}" "${TAG}"; then
+		echo "${TAG} has OPENWRT_COMMIT already: building ${TAG}; OPENWRT_COMMIT can go"
+	elif git -C "${SRC}" merge-base --is-ancestor "${TAG}" "${OPENWRT_COMMIT}"; then
+		REF="${OPENWRT_COMMIT}"
+	else
+		echo "OPENWRT_COMMIT is neither in ${TAG} nor after it on its branch" >&2; exit 1
+	fi
+fi
+git -C "${SRC}" -c advice.detachedHead=false checkout -f "${REF}"
 for patch in "${HERE}"/patches/*.patch; do
 	git -C "${SRC}" apply "${patch}"
 done
@@ -105,7 +118,9 @@ HACK="${SRC}/target/linux/generic/hack-${KERNEL_VERSION}"
 MAC80211="${SRC}/package/kernel/mac80211/patches"
 git -C "${SRC}" clean -fq -- "${PENDING}" "${HACK}" "${MAC80211}"
 cp "${HERE}"/kernel-patches/*.patch "${PENDING}/"
-cp "${HERE}"/kernel-patches/hack/*.patch "${HACK}/"
+for patch in "${HERE}"/kernel-patches/hack/*.patch; do
+	[ ! -e "${patch}" ] || cp "${patch}" "${HACK}/"
+done
 for dir in "${HERE}"/mac80211-patches/*/; do
 	cp "${dir}"*.patch "${MAC80211}/$(basename "${dir}")/"
 done
@@ -116,6 +131,16 @@ mkdir -p "${HERE}/dl"
 cd "${SRC}"
 
 cp "${HERE}/openwrt.config" .config
+# A commit after the tag would call itself the branch's snapshot (25.12-SNAPSHOT); the image
+# keeps the release's name, which the image file and flash.sh go by. Its revision, in
+# /etc/openwrt_release, counts the commits since the tag, from the file version, which the
+# tag has and OpenWrt reads first: r33311+224-<commit> is 224 after the tag's r33311.
+if [ "${REF}" != "${TAG}" ]; then
+	CODE="$(git -C "${SRC}" show "${TAG}:version" 2> /dev/null || echo r0)"
+	echo "${CODE%%-*}+$(git -C "${SRC}" rev-list --count "${TAG}..${REF}")-$(git -C "${SRC}" rev-parse --short=10 "${REF}")" > "${SRC}/version"
+	printf 'CONFIG_IMAGEOPT=y\nCONFIG_VERSIONOPT=y\nCONFIG_VERSION_NUMBER="%s"\n# CONFIG_VERSION_FILENAMES is not set\n# CONFIG_VERSION_CODE_FILENAMES is not set\n' \
+		"${OPENWRT_VERSION}" >> .config
+fi
 [ "${AUTOREMOVE}" = 1 ] && echo "CONFIG_AUTOREMOVE=y" >> .config
 make defconfig > /dev/null
 MISSING="$(config_missing "${HERE}/openwrt.config" .config)"
@@ -167,7 +192,7 @@ make -j"${JOBS}" || {
 }
 
 KCONFIG="$(ls build_dir/target-*/linux-ath79_tiny/linux-*/.config)"
-MISSING="$(config_missing "${HERE}/kernel.config" "${KCONFIG}")"
+MISSING="$(config_missing "${KERNEL_CONFIG}" "${KCONFIG}")"
 [ -z "${MISSING}" ] || { printf "The kernel left out of kernel.config:\n%s\n" "${MISSING}" >&2; exit 1; }
 
 # The TP-Link image tool keeps 256 KB of the 3,840 KB it allows for the settings, and

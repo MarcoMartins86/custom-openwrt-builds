@@ -592,6 +592,7 @@ tasklet_kill
 tasklet_setup
 timer_delete
 timer_delete_sync
+timer_shutdown_sync
 uevent_next_seqnum
 unlock_page
 unregister_blkdev
