@@ -42,8 +42,10 @@ find "${TARGETS}" -name 'kmod-*.apk' -exec cp -t "${HERE}/kmods/out/" {} +
 # procd: fixes for its fork/exec signal race, https://github.com/openwrt/openwrt/issues/26003
 # fstools: the boot file system check in the log, https://github.com/openwrt/fstools/pull/23
 # ubox: the log file gets what was logged at boot, https://github.com/openwrt/openwrt/pull/26126
+# dropbear: a tree past the release has a newer one; the release's target feed, where
+# dropbear is, keeps the release's own
 FROM_TREE=""
-for name in procd procd-seccomp procd-ujail block-mount blockd fstools ubox logd getrandom; do
+for name in procd procd-seccomp procd-ujail block-mount blockd fstools ubox logd getrandom dropbear; do
 	file="$(find "${TREE}/bin" -name "${name}-[0-9]*.apk" | head -1)"
 	[ -n "${file}" ] || { echo "no ${name} package in ${TREE}/bin; build the tree first" >&2; exit 1; }
 	cp "${file}" "${IB}/packages/"
