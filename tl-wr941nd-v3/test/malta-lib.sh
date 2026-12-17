@@ -64,7 +64,7 @@ malta_packages() {
 # modules in place of the device's, and the packages given after $1 added. Which modules
 # load at boot stays the image's choice.
 malta_root() {
-	local work="$1" pkg
+	local work="$1" pkg ver
 	shift
 	cp -a "${ROOT}" "${work}/root"
 	rm -f "${work}/root"/lib/modules/*/*.ko
@@ -72,7 +72,13 @@ malta_root() {
 		mkdir -p "${work}/pkg/${pkg}"
 		"${HOST}/apk" extract --allow-untrusted --destination "${work}/pkg/${pkg}" "${DL}/${pkg}.apk" > /dev/null
 		case "${pkg}" in
-			kmod-*) cp "${work}/pkg/${pkg}"/lib/modules/*/*.ko "${work}/root"/lib/modules/*/ 2> /dev/null ;;
+			kmod-*)
+				# under the Malta kernel's version, which is not the device's when the build
+				# is past the release, as the kernel looks for its modules there
+				ver="$(ls "${work}/pkg/${pkg}/lib/modules" 2> /dev/null | head -n 1)"
+				[ -z "${ver}" ] || [ -d "${work}/root/lib/modules/${ver}" ] ||
+					mv "${work}/root"/lib/modules/* "${work}/root/lib/modules/${ver}"
+				cp "${work}/pkg/${pkg}"/lib/modules/*/*.ko "${work}/root"/lib/modules/*/ 2> /dev/null ;;
 			*) cp -a "${work}/pkg/${pkg}/usr" "${work}/root/" ;;
 		esac
 	done
