@@ -40,7 +40,7 @@ The inputs are all in this folder:
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
-| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download and frees what it holds when it restarts, and the devices on 2.4 GHz share its airtime, so one download no longer holds up the others |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download, frees what it holds when it restarts and no longer stops sending when its reports on sent frames go missing, and the devices on 2.4 GHz share its airtime, so one download no longer holds up the others |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image: the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the extender's host key, which the first build makes. Not in the repo |
@@ -162,9 +162,10 @@ measured on the device's branch, in bytes:
 | The 2.4 GHz radio keeps sending when a station leaves in the middle of a download (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +16 |
 | A restart of the 2.4 GHz radio frees the frames it held and leaves nothing that can hang it (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +228 |
 | The devices on 2.4 GHz share its airtime, and one download no longer holds up the others (`mac80211-patches/subsys/307-…`, `rt2x00/632-…`, [Good to know](#good-to-know)) | 0 | +1,032 |
-| **The image now** | **1,989,777** | **2,274,708** |
+| The 2.4 GHz radio no longer stops sending when its reports on sent frames go missing (`mac80211-patches/rt2x00/623-06-…`, `623-07-…`, [Good to know](#good-to-know)) | 0 | +72 |
+| **The image now** | **1,989,777** | **2,274,780** |
 
-That leaves 1,830,363 bytes, 1.8 MB, for the settings.
+That leaves 1,830,291 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -424,6 +425,24 @@ an install from the web page, which changes it.
   with them; handing them back takes up to half a millisecond per restart, and they were
   lost anyway. They belong to the same proposal for OpenWrt's main branch; drop them with
   the others.
+- **2.4 GHz best effort stops for good**: the driver of the 2.4 GHz radio completes a frame
+  whose report from the radio is overdue after 2 seconds, but it checks for such frames only
+  while its report timer runs, and two things stopped that timer while frames still waited.
+  Its check for waiting frames compared two positions in a queue's ring of 64 slots, which
+  meet in an empty queue and in a full one alike: with all 64 slots in use it saw nothing
+  waiting (`mac80211-patches/rt2x00/623-06-…`). And the timer serves all four queues, but
+  the driver stopped it whenever any queue sent its last frame, a single voice frame for
+  example (`623-07-…`). It happened once here: a PC left in the middle of a download while
+  the best-effort ring was full, the radio sent no reports for its 64 frames, and best
+  effort on 2.4 GHz sent nothing for 6 minutes, until a restart. The radio's DMA engine was
+  idle, so the driver's watchdog did not step in. A ring fills up although the driver stops
+  a queue when 7 slots are left, because the broadcast frames held for the next beacon go
+  straight to the driver. With a test switch that let the ring fill up and dropped the
+  reports that came while it was full, best effort stopped in each of 5 one-minute runs
+  without `623-06-…`, 23 times in all, in 2 of 4 with `623-06-…` alone, and in none of 4
+  with both. They cost one more check where the two positions meet and one more run of the
+  report timer after the last frame of a burst. They belong to the same proposal for
+  OpenWrt's main branch; drop them with the others.
 - **One download no longer holds up the other devices**: mac80211 hands the 2.4 GHz radio's
   driver (rt2800) the frames of each station in turn, until the driver's queue is full. A
   station that found the queue full got nothing, but still went to the back of the line,
@@ -450,5 +469,5 @@ an install from the web page, which changes it.
   alone, as on a driver without airtime reporting, kept the pings about as short but gave
   less: 15.6, 17.3 and 15.8 Mbit/s. Taking one of two downloading laptops off the extender in
   the middle, eight times in different ways, with and without airtime fairness, left the
-  other one downloading and the washer's pings under 50 ms (median) after each one. The
-  patches are not proposed anywhere yet; they go to mainline Linux later.
+  other one downloading and the washer's pings under 50 ms (median) after each one. They
+  are patches proposed for OpenWrt's main branch; drop them once the fork has them.
