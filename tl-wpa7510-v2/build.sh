@@ -83,12 +83,12 @@ JOBS="${JOBS:-$(nproc)}"
 # the history, which OpenWrt numbers its version and some packages by, but only the files
 # of the commits checked out.
 SRC="${HERE}/openwrt"
-if [ -d "${SRC}/.git" ]; then
-	git -C "${SRC}" cat-file -e "${OPENWRT_COMMIT}^{commit}" 2> /dev/null ||
-		git -C "${SRC}" fetch origin "${OPENWRT_BRANCH}"
-else
-	git clone --filter=blob:none --branch "${OPENWRT_BRANCH}" "${OPENWRT_GIT}" "${SRC}"
+if [ ! -d "${SRC}/.git" ]; then
+	git clone --filter=blob:none --no-checkout --branch "${OPENWRT_BRANCH}" "${OPENWRT_GIT}" "${SRC}"
 fi
+# The branch can be rebased. Fetch the pinned commit itself if the checkout lacks it.
+git -C "${SRC}" cat-file -e "${OPENWRT_COMMIT}^{commit}" 2> /dev/null ||
+	git -C "${SRC}" fetch origin "${OPENWRT_COMMIT}"
 git -C "${SRC}" -c advice.detachedHead=false checkout -f "${OPENWRT_COMMIT}"
 for patch in "${HERE}"/patches/*.patch; do
 	git -C "${SRC}" apply "${patch}"
@@ -104,12 +104,16 @@ else
 fi
 KERNEL_VERSION="$(sed -n 's/^KERNEL_PATCHVER:=//p' "${SRC}/target/linux/ramips/Makefile")"
 cat "${KERNEL_CONFIG}" >> "${SRC}/target/linux/ramips/mt7620/config-${KERNEL_VERSION}"
+# The image tool needs the board definition and the correct file system size.
+FIRMWARE_UTILS="${SRC}/tools/firmware-utils/patches"
 # Fixes for the kernel join OpenWrt's own pending kernel patches. Those in mac80211-patches/
 # join OpenWrt's patches for the Wi-Fi stack, in the folder of the same name. The copies from
 # an earlier build are the only files there that are not OpenWrt's, and go first.
 PENDING="${SRC}/target/linux/generic/pending-${KERNEL_VERSION}"
 MAC80211="${SRC}/package/kernel/mac80211/patches"
-git -C "${SRC}" clean -fq -- "${PENDING}" "${MAC80211}"
+git -C "${SRC}" clean -fq -- "${PENDING}" "${MAC80211}" "${FIRMWARE_UTILS}"
+mkdir -p "${FIRMWARE_UTILS}"
+cp "${HERE}"/firmware-utils-patches/*.patch "${FIRMWARE_UTILS}/"
 cp "${HERE}"/kernel-patches/*.patch "${PENDING}/"
 for dir in "${HERE}"/mac80211-patches/*/; do
 	cp "${dir}"*.patch "${MAC80211}/$(basename "${dir}")/"
