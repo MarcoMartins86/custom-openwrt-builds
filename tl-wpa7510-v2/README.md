@@ -6,11 +6,10 @@ powerline. The extender has a MediaTek MT7620A with 2.4 GHz Wi-Fi, an MT7610E fo
 64 MB of memory and 8 MB of flash, and a Broadcom BCM60350 powerline chip with the
 Ethernet socket behind it.
 
-OpenWrt does not support this device yet. The image is built from a fork of OpenWrt that
-adds it, on the branch [`ramips-tl-wpa7510-v2`](https://github.com/MarcoMartins86/openwrt/tree/ramips-tl-wpa7510-v2):
-the device itself, `bcmplcd`, which loads the powerline chip's firmware at every start
-and keeps its settings, and `bcmplc`, which pairs it. The build pins a commit of that
-branch.
+The build pins a commit of [`tl-wpa7510-v2-pr`](https://github.com/MarcoMartins86/openwrt/tree/tl-wpa7510-v2),
+the branch submitted to OpenWrt. It adds the device, `bcmplcd`, which loads the powerline
+chip's firmware at every start and keeps its settings, and `bcmplc`, which pairs it.
+Two patches here let OpenWrt's image tool build images for this model.
 
 What the extender does once flashed:
 
@@ -39,6 +38,7 @@ The inputs are all in this folder:
 | `openwrt.config` | OpenWrt's build configuration, as far as it differs from the device's defaults: the packages left out, and the options of the kernel, Wi-Fi, SSH and command-line tools |
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
+| `firmware-utils-patches/` | The TL-WPA7510 v2 flash layout for `tplink-safeloader` and a fix that gives the file system the full space after the kernel |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
 | `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download, frees what it holds when it restarts and no longer stops sending when its reports on sent frames go missing, and the devices on 2.4 GHz share its airtime, so one download no longer holds up the others |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
@@ -58,10 +58,10 @@ docker compose run --rm builder
 ```
 
 `build.sh` checks out the fork at the commit in `.env` into `openwrt/`, applies `patches/`,
-`kernel-patches/`, `mac80211-patches/` and `kernel.config`, configures the build from
-`openwrt.config`, and builds everything, the toolchain first. The first build takes about
-15 minutes on 20 cores and fills about 10 GB; later ones only redo what changed. The source
-archives stay in `dl/`. Both folders can be deleted at any time.
+`firmware-utils-patches/`, `kernel-patches/`, `mac80211-patches/` and `kernel.config`,
+configures the build from `openwrt.config`, and builds everything, the toolchain first.
+The first build takes about 15 minutes on 20 cores and fills about 10 GB. Later builds only
+redo what changed. The source archives stay in `dl/`. Both folders can be deleted at any time.
 
 The build stops when `make defconfig` or the kernel leaves out a line of `openwrt.config` or
 `kernel.config`, as both drop what they cannot set without a word. It ends by printing the
@@ -185,9 +185,14 @@ the SDK container, with the settings in `.env`
 its image has none of the private settings; the image to flash is built on your own machine
 as above. The run keeps the image's package list.
 
-The build is pinned to a commit of the fork, so two builds of it are the same. To move to a
-newer one, put its commit into `OPENWRT_COMMIT`; once OpenWrt supports the device, the build
-can move to OpenWrt's own source and releases.
+To update the build, set `OPENWRT_COMMIT` in `.env` to the full commit ID from
+`tl-wpa7510-v2-pr`. Keep a tag for each pinned commit in the fork, such as
+`builds/tl-wpa7510-v2/47ea67c4df`, so a fresh clone can still find it after a rebase.
+
+Check the version in `tools/firmware-utils/Makefile` when updating the pin. Drop each
+patch in `firmware-utils-patches/` once that version includes the fix. When both are
+included, remove the patch directory and its handling in `build.sh`. Once OpenWrt
+includes the device, the build can use OpenWrt's own source and releases.
 
 ## Flash
 

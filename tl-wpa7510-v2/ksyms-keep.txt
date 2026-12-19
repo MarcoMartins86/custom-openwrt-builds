@@ -107,6 +107,7 @@ cancel_delayed_work_sync
 cancel_work_sync
 cfg80211_adv_ttlm_notify
 cfg80211_any_usable_channels
+cfg80211_ap_removal_timer_started
 cfg80211_assoc_comeback
 cfg80211_assoc_failure
 cfg80211_auth_timeout
@@ -870,6 +871,7 @@ tasklet_setup
 timer_delete
 timer_delete_sync
 timer_init_key
+timer_shutdown_sync
 uevent_next_seqnum
 unregister_inetaddr_notifier
 unregister_netdevice_notifier
