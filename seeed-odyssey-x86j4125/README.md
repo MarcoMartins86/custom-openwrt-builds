@@ -73,7 +73,9 @@ release:
 - the boot loader loading the CPU microcode, set by `GRUB_MICROCODE` in `.env`
   ([openwrt/openwrt#25997](https://github.com/openwrt/openwrt/pull/25997));
 - procd's fixes for a service stopped right after it starts, which it otherwise
-  force-kills 5 s later ([openwrt/openwrt#26003](https://github.com/openwrt/openwrt/issues/26003));
+  force-kills 5 s later ([openwrt/openwrt#26003](https://github.com/openwrt/openwrt/issues/26003)),
+  and for a sandboxed one that gets a signal while it starts, which otherwise kills it or
+  is lost;
 - the data partition's check at boot in the log, from `block` itself
   ([openwrt/fstools#23](https://github.com/openwrt/fstools/pull/23));
 - the log file on the data partition starting each boot with what was logged before it
@@ -81,7 +83,7 @@ release:
   ([openwrt/openwrt#26126](https://github.com/openwrt/openwrt/pull/26126)).
 
 The source is [MarcoMartins86/openwrt](https://github.com/MarcoMartins86/openwrt), branch
-`odyssey-25.12.6`: the release in `.env` with those changes. It is built with the
+`odyssey-25.12.7`: the release in `.env` with those changes. It is built with the
 release's own `config.buildinfo` and `feeds.buildinfo`, from
 `downloads.openwrt.org/releases/<version>/targets/x86/64/`, without the SDK
 (`CONFIG_SDK`, `CONFIG_SDK_LLVM_BPF`), the toolchain archive (`CONFIG_MAKE_TOOLCHAIN`) and
