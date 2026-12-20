@@ -45,7 +45,7 @@ The inputs are all in this folder:
 | `private/.env` | Your own values for those settings, and the private ones. Not in the repo |
 | `openwrt.config` | OpenWrt's build configuration, as far as it differs from the device's defaults: the packages left out, and the options of the kernel, Wi-Fi, SSH and command-line tools |
 | `kernel.config` | Kernel options on top of those OpenWrt builds the device's kernel with |
-| `patches/` | Changes to OpenWrt's source: IPv6 made optional again |
+| `patches/` | Changes to OpenWrt's source: IPv6 made optional again, and frames on a VLAN leave the Ethernet port with the right VLAN ID |
 | `firmware-utils-patches/` | The TL-WPA7510 v2 flash layout for `tplink-safeloader` and a fix that gives the file system the full space after the kernel |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
 | `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download, frees what it holds when it restarts and no longer stops sending when its reports on sent frames go missing, and the devices on 2.4 GHz share its airtime, so one download no longer holds up the others |
@@ -171,9 +171,11 @@ measured on the device's branch, in bytes:
 | A restart of the 2.4 GHz radio frees the frames it held and leaves nothing that can hang it (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +228 |
 | The devices on 2.4 GHz share its airtime, and one download no longer holds up the others (`mac80211-patches/subsys/307-…`, `rt2x00/632-…`, [Good to know](#good-to-know)) | 0 | +1,032 |
 | The 2.4 GHz radio no longer stops sending when its reports on sent frames go missing (`mac80211-patches/rt2x00/623-06-…`, `623-07-…`, [Good to know](#good-to-know)) | 0 | +72 |
-| **The image now** | **1,989,777** | **2,274,780** |
+| The device's port as submitted to OpenWrt, on a newer OpenWrt and without swconfig | −3,213 | +57,992 |
+| Frames on a VLAN leave the Ethernet port with the right VLAN ID (`patches/0002-…`, `0003-…`, [Good to know](#good-to-know)) | −2,237 | 0 |
+| **The image now** | **1,984,327** | **2,332,772** |
 
-That leaves 1,830,291 bytes, 1.8 MB, for the settings.
+That leaves 1,777,749 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -412,6 +414,19 @@ an install from the web page, which changes it.
   most of that memory back, and keeps the code of modules out of such places too. With
   that, the kernel's list checks (`LIST_HARDENED`), which OpenWrt turned off for this chip
   after these crashes, are on again.
+- **VLANs on the Ethernet side**: the Ethernet driver leaves the VLAN tag of the frames it
+  sends to the chip. It can pass only 4 bits for it, the number of a slot in a table of 16
+  VLAN IDs, and it filled that table only for VLANs made on `eth0` itself. The frames of a
+  VLAN on the bridge went out with whatever ID their slot held: on the device, the replies of
+  `br-lan.3751` left tagged 7, so nothing on VLAN 3751 could reach the extender.
+  `patches/0003-…` keeps each slot at the ID of its own number, 0 to 15, and lets Linux
+  insert the tag for all other IDs. Measured on the device, VLANs 7, 3751 and 3767 then
+  carried about 90 Mbit/s of TCP each way with the right tags. Tags inserted by Linux cost
+  nothing measurable: sending 50 Mbit/s took 17% of the processor, against 18% with the
+  chip's. `0002-…` adds the kernel's own check for frames with two tags to the driver's, which
+  `0003-…` extends; in this image, built without DSA, it changes nothing by itself. The
+  image's settings use no VLANs, so this only matters for those you add. They are patches
+  proposed for OpenWrt's main branch; drop them once the fork has them.
 - **Wi-Fi queues and memory**: mac80211 lets the transmit queues of the 5 GHz radio, an
   802.11ac one, hold 16 MB, and those of the 2.4 GHz radio 4 MB: together more than the
   extender has free. When the Wi-Fi is slower than the traffic coming in over the powerline,
