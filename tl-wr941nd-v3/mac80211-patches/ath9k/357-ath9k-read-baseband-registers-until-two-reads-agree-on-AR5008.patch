@@ -17,10 +17,13 @@ receiver stays half deaf until the next chip reset. TIMING5, EXT_CCA,
 FIND_SIG_LOW and the noise floor load into the CCA register were caught
 the same way.
 
-On these chips, read baseband registers until two reads in a row agree,
-at most eleven reads as in Atheros's AR9170 firmware, and log an error
-if none do. That costs one extra read per baseband register read; the
-AR9280 and later are not touched.
+On these chips, read baseband registers (0x9800-0xdfff) until two
+consecutive reads agree, at most eleven reads as in Atheros's AR9170
+firmware, and log an error and use the last value if none do. That
+includes the third chain's gain register 0xc20c, which board setup
+changes by read-modify-write. The raw ADC samples (0x9c24) can change
+on every read and are read once. A stable baseband register costs one
+extra read; the AR9280 and later are not touched.
 
 Link: https://github.com/freebsd/freebsd-src/commit/46614948dd54aede23f2c586b46cb17a7362cbf5
 Link: https://github.com/erikarn/ar9170-fw/blob/59ba6e13245f798a3dd6a8128c7650fb8f7a7561/src/cphy.c#L20-L35
@@ -29,14 +32,18 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 ---
 --- a/drivers/net/wireless/ath/ath9k/init.c
 +++ b/drivers/net/wireless/ath/ath9k/init.c
-@@ -184,6 +184,34 @@ static void ath9k_iowrite32(void *hw_pri
+@@ -184,6 +184,39 @@ static void ath9k_iowrite32(void *hw_pri
  		iowrite32(val, sc->mem + reg_offset);
  }
  
++#define AR5008_PHY_TST_ADC	0x9c24
++
 +/*
 + * The AR5416, AR9100 and AR9160 occasionally return a baseband register
-+ * (0x9800-0xbfff) with bytes zeroed, which a read-modify-write then
-+ * writes back. Read those registers until two reads agree.
++ * (0x9800-0xdfff, the third chain's copies included) with bytes zeroed,
++ * which a read-modify-write then writes back. Read those registers until
++ * two consecutive reads agree, except the raw ADC samples, which can
++ * change on every read.
 + */
 +static u32 __ath9k_ioread32(struct ath_softc *sc, u32 reg_offset)
 +{
@@ -45,7 +52,8 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 +
 +	val = ioread32(sc->mem + reg_offset);
 +	if (AR_SREV_9280_20_OR_LATER(sc->sc_ah) ||
-+	    reg_offset < AR_PHY_BASE || reg_offset >= 0xc000)
++	    reg_offset < AR_PHY_BASE || reg_offset >= 0xe000 ||
++	    reg_offset == AR5008_PHY_TST_ADC)
 +		return val;
 +
 +	for (i = 0; i < 10; i++) {
@@ -64,7 +72,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  static unsigned int ath9k_ioread32(void *hw_priv, u32 reg_offset)
  {
  	struct ath_hw *ah = hw_priv;
-@@ -194,10 +222,10 @@ static unsigned int ath9k_ioread32(void
+@@ -194,10 +227,10 @@ static unsigned int ath9k_ioread32(void
  	if (NR_CPUS > 1 && ah->config.serialize_regmode == SER_REG_MODE_ON) {
  		unsigned long flags;
  		spin_lock_irqsave(&sc->sc_serial_rw, flags);
@@ -77,7 +85,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  	return val;
  }
  
-@@ -216,7 +244,7 @@ static unsigned int __ath9k_reg_rmw(stru
+@@ -216,7 +249,7 @@ static unsigned int __ath9k_reg_rmw(stru
  {
  	u32 val;
  

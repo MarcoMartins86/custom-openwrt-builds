@@ -366,15 +366,13 @@ new release. What worked on a v3:
   next chip reset: every client gets slow and retries, and the channel looks half busy. On
   this access point that came back every few days, until a channel scan reset the chip.
   `mac80211-patches/ath9k/357-…` reads the baseband registers of the AR5416, AR9100 and
-  AR9160 until two reads agree, at most eleven times as in Atheros's AR9170 firmware, and
-  logs `baseband register … unstable` if none do. That costs one more register read per
-  baseband read; later chips are not touched. It is a patch proposed for OpenWrt's main
-  branch, which applies to 25.12.6 unchanged; drop it once OpenWrt has it. 25.12's own
-  entropy patch (`543-ath9k_entropy_from_adc.patch`) reads 1,024 raw ADC samples from one
-  of those registers when the radio starts, and they differ on every read, so
-  `357-…` alone would read each eleven times and log them as unstable;
-  `mac80211-patches/ath9k/358-…` reads that register once. OpenWrt's main branch no longer
-  has the entropy patch: drop `358-…` with it.
+  AR9160 (0x9800-0xdfff, the third chain's copies included) until two consecutive reads
+  agree, at most eleven times as in Atheros's AR9170 firmware, and logs `baseband register …
+  unstable` if none do. A stable register costs one more read; later chips are not touched.
+  The raw ADC samples (0x9c24) are read once: 25.12's entropy patch
+  (`543-ath9k_entropy_from_adc.patch`) reads 1,024 of them when the radio starts, and they
+  change from read to read. It is a patch proposed for OpenWrt's main branch, which applies
+  to 25.12.6 unchanged; drop it once OpenWrt has it.
 - **No LuCI**: there is no room for it. Settings change with a new image; a change over SSH
   with `uci` lasts until the next restart.
 - **No package manager**: everything comes with a new image.
