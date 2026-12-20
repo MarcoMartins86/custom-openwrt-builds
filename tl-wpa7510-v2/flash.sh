@@ -9,7 +9,8 @@
 # which is how the first flash goes; see the README.
 # https://openwrt.org/docs/guide-user/installation/generic.sysupgrade
 #
-# usage: flash.sh [-y] [image.bin]
+# usage: flash.sh [-y] [--no-pairing] [image.bin]
+#   --no-pairing   allow a first installation with no saved parameters
 #   -y   do not ask before flashing
 # Settings, from private/.env or, taking precedence, from the environment:
 #   ROUTER (the address the extender has now; the one in LAN_ADDRESS by default),
@@ -29,10 +30,16 @@ KEY="${given_KEY:-${KEY}}"
 KNOWN_HOSTS="${given_KNOWN_HOSTS:-${KNOWN_HOSTS}}"
 
 YES=""
-if [ "$1" = "-y" ]; then
-	YES=1
+ALLOW_MISSING=""
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		-y) YES=1 ;;
+		--no-pairing) ALLOW_MISSING=1 ;;
+		-*) echo "Unknown option: $1" >&2; exit 1 ;;
+		*) break ;;
+	esac
 	shift
-fi
+done
 [ -f "${HERE}/binaries/revision" ] || { echo "no image found; build one first" >&2; exit 1; }
 REVISION="$(cat "${HERE}/binaries/revision")"
 IMAGE="${1:-${HERE}/binaries/openwrt-ramips-mt7620-tplink_tl-wpa7510-v2-squashfs-sysupgrade.bin}"
@@ -83,14 +90,48 @@ fi
 # keeps in /etc/bcmplcd/param; the chip's partition on the flash still holds the old one. The
 # chip asks for it at its next start, after a power cut, and without the file it would be
 # back in its old network, away from the adapters it paired with. So that file stays.
-KEEP="-n"
-if router '[ -s /etc/bcmplcd/param ] && tar -czf /tmp/keep.tgz -C / etc/bcmplcd/param'; then
-	echo "Keeping the powerline pairing"
-	KEEP="-f /tmp/keep.tgz"
-fi
+# Only an explicitly absent file allows a first installation without a backup.
+# A failed SSH command, empty file or broken archive must stop the upgrade.
+PAIRING="$(router '
+	set -e
+	umask 077
+	cd /
+	if [ ! -e etc/bcmplcd/param ]; then
+		echo absent
+		exit 0
+	fi
+	test -f etc/bcmplcd/param
+	test -s etc/bcmplcd/param
+	dir=$(mktemp -d)
+	trap "rm -rf -- \"$dir\"" EXIT
+	tar -czf "$dir/keep.tgz" etc/bcmplcd/param
+	tar -xzf "$dir/keep.tgz" -C "$dir"
+	cmp etc/bcmplcd/param "$dir/etc/bcmplcd/param"
+	mv "$dir/keep.tgz" /tmp/keep.tgz
+	echo saved
+')" || { echo "Could not back up and verify the powerline pairing, stopping" >&2; exit 1; }
+case "${PAIRING}" in
+	saved) KEEP="-f /tmp/keep.tgz"; echo "Keeping the powerline pairing" ;;
+	absent)
+		[ -n "${ALLOW_MISSING}" ] || {
+			echo "Missing powerline pairing. Use --no-pairing only for an unpaired installation." >&2
+			exit 1
+		}
+		KEEP="-n"
+		;;
+	*) echo "Cannot confirm the pairing backup, stopping" >&2; exit 1 ;;
+esac
+
+# The timer and this command compete for the same file. If the timer took it,
+# do not start an upgrade while the extender is about to restart.
+router 'if [ -e /sys/firmware/devicetree/base/chosen/openwrt,kexec-test ]; then
+	mv /tmp/kexec-armed /tmp/keep || exit 1
+fi' || { echo "Cannot disarm the trial timer, stopping" >&2; exit 1; }
 
 # The connection drops when the upgrade starts, so a failure here is expected
-router "sysupgrade -v ${KEEP} /tmp/firmware.bin" || true
+router "sysupgrade -v ${KEEP} /tmp/firmware.bin" || {
+	[ "$?" = 255 ] || { echo "sysupgrade failed" >&2; exit 1; }
+}
 
 # Back once it runs the image's revision and the first-boot scripts are done. The image
 # takes the key, over connections of its own, and has to show the host key the build gave
@@ -103,7 +144,8 @@ STRICT=yes
 start="$(date +%s)"
 while [ $(($(date +%s) - start)) -lt 420 ]; do
 	sleep 5
-	STATE="$(router '. /etc/openwrt_release; echo "${DISTRIB_REVISION} $(ls /etc/uci-defaults | wc -l)"' 2> /dev/null || true)"
+	STATE="$(router 'grep -q " / overlay " /proc/mounts && . /etc/openwrt_release &&
+		echo "${DISTRIB_REVISION} $(ls /etc/uci-defaults | wc -l)"' 2> /dev/null || true)"
 	if [ "${STATE}" = "${REVISION} 0" ]; then
 		echo "Back after $(($(date +%s) - start)) seconds"
 		exit 0

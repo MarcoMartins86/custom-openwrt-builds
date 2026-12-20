@@ -36,6 +36,10 @@ REVISION="$(cat "${HERE}/binaries/revision")"
 IMAGE="${HERE}/binaries/openwrt-ramips-mt7620-tplink_tl-wpa7510-v2-initramfs-kexec.elf"
 [ -f "${IMAGE}" ] || { echo "${IMAGE} not found" >&2; exit 1; }
 
+# An ELF built before the return timer was added would never arm it.
+LC_ALL=C grep -aq 'openwrt,kexec-test' "${IMAGE}" ||
+	{ echo "Missing kexec trial marker. Rebuild the image before trying it." >&2; exit 1; }
+
 # Runs a command on the extender at ${HOST}, over the connection in ${MUX} when set
 HOST="${ROUTER}"
 MUX=""
@@ -71,7 +75,13 @@ router '[ -e /sys/kernel/kexec_loaded ] && command -v kexec > /dev/null' ||
 
 # An image that runs from memory keeps its whole root file system there, and kexec then runs
 # out of memory for the image to try. Restarted, the extender runs the flashed image again.
-if ! router 'grep -q " / overlay " /proc/mounts'; then
+ROOT="$(router 'while read -r dev path type rest; do
+	[ "$path" != / ] || echo "$type"
+done < /proc/mounts')"
+case "${ROOT}" in
+overlay) ;;
+tmpfs)
+	router 'test -x /init' || { echo "Unconfirmed RAM boot, stopping" >&2; exit 1; }
 	echo "The extender runs an image from memory; restarting it into the flashed image first"
 	BOOT="$(router 'cat /proc/sys/kernel/random/boot_id')"
 	router 'reboot' || true
@@ -89,17 +99,25 @@ if ! router 'grep -q " / overlay " /proc/mounts'; then
 	done
 	echo "Back on the flashed image after $(($(date +%s) - start)) seconds"
 	connect
-fi
+	;;
+*) echo "Cannot identify the running root filesystem, stopping" >&2; exit 1 ;;
+esac
 
 # A powerline pairing made with the pair button lives in /etc/bcmplcd/param, which the image
 # from memory starts without. It gets a copy, which keeps the extender in its network should
 # the chip start again meanwhile, and which flash.sh keeps from there. The copy here holds the
 # network key, so it stays in the temporary directory that goes at the end.
 PARAM="${MASTER%/ssh}/param"
-if router '[ -s /etc/bcmplcd/param ]'; then
+PAIRING="$(router 'if [ -e /etc/bcmplcd/param ]; then echo present; else echo absent; fi')"
+case "${PAIRING}" in
+present)
 	router 'cat /etc/bcmplcd/param' > "${PARAM}"
 	chmod 600 "${PARAM}"
-fi
+	[ -s "${PARAM}" ] || { echo "Empty powerline parameters, stopping" >&2; exit 1; }
+	;;
+absent) ;;
+*) echo "Cannot check powerline parameters, stopping" >&2; exit 1 ;;
+esac
 
 echo "Uploading $(basename "${IMAGE}") to ${ROUTER}"
 router 'cat > /tmp/kexec.elf' < "${IMAGE}"
@@ -110,14 +128,22 @@ REMOTE="$(router 'sha256sum < /tmp/kexec.elf' | cut -d' ' -f1)"
 # The kernel takes the command line of the running one. Before it starts, the radios and the
 # network stop, so that no device writes into memory the new kernel uses; that runs on its
 # own, as it takes the connection down.
-router 'kexec -l /tmp/kexec.elf --command-line="$(cat /proc/cmdline)" > /dev/null && rm /tmp/kexec.elf' || {
+router 'kexec -l /tmp/kexec.elf --command-line="$(cat /proc/cmdline)" > /dev/null &&
+	[ "$(cat /sys/kernel/kexec_loaded)" = 1 ] && rm /tmp/kexec.elf' || {
 	router 'rm -f /tmp/kexec.elf' || true
 	echo "kexec did not load the image; the extender keeps running its own" >&2
 	exit 1
 }
 echo "Starting it"
-router 'printf "%s\n" "wifi down; sleep 3; /etc/init.d/network stop; sleep 2; kexec -e" > /tmp/kexec.sh
-	setsid sh /tmp/kexec.sh > /dev/null 2>&1 < /dev/null &'
+router 'cat > /tmp/kexec.sh' <<'EOF'
+[ "$(cat /sys/kernel/kexec_loaded)" = 1 ] || exit 1
+wifi down
+sleep 3
+/etc/init.d/network stop
+sleep 2
+kexec -e
+EOF
+router 'setsid sh /tmp/kexec.sh > /dev/null 2>&1 < /dev/null &'
 
 # Back once it runs the image's revision from memory, and the first-boot scripts are done.
 # It takes the key over connections of its own, and has to show the host key the build gave
@@ -130,20 +156,25 @@ STRICT=yes
 start="$(date +%s)"
 while [ $(($(date +%s) - start)) -lt 300 ]; do
 	sleep 5
-	STATE="$(router '. /etc/openwrt_release; echo "${DISTRIB_REVISION} $(ls /etc/uci-defaults | wc -l) $(grep -c " / overlay " /proc/mounts)"' 2> /dev/null || true)"
-	if [ "${STATE}" = "${REVISION} 0 0" ]; then
-		echo "Running from memory after $(($(date +%s) - start)) seconds. ./flash.sh flashes it;"
-		echo "a restart brings back the flashed image. 5 GHz may not work until then, as"
-		echo "kexec does not reset its chip."
+	STATE="$(router '[ -f /tmp/kexec-armed ] && . /etc/openwrt_release &&
+		echo "${DISTRIB_REVISION} $(ls /etc/uci-defaults | wc -l)"' 2> /dev/null || true)"
+	if [ "${STATE}" = "${REVISION} 0" ]; then
+		echo "Running from memory after $(($(date +%s) - start)) seconds. 5 GHz may be unavailable."
+		echo "Automatic return to flash 15 minutes after boot."
+		echo "To stay in RAM, run touch /tmp/keep on the extender."
 		# bcmplcd reads the file when it starts
 		if [ -s "${PARAM}" ]; then
-			router 'mkdir -p /etc/bcmplcd && umask 077 && cat > /etc/bcmplcd/param &&
-				/etc/init.d/bcmplcd restart' < "${PARAM}" &&
-				echo "The powerline pairing came along." ||
-				echo "The powerline pairing did not come along; flash.sh will not keep it." >&2
+			router 'umask 077 && mkdir -p /etc/bcmplcd &&
+				cat > /etc/bcmplcd/param.new && [ -s /etc/bcmplcd/param.new ] &&
+				mv /etc/bcmplcd/param.new /etc/bcmplcd/param &&
+				/etc/init.d/bcmplcd restart' < "${PARAM}" || {
+				echo "Could not restore the powerline pairing. Do not flash." >&2
+				exit 1
+			}
+			echo "The powerline pairing came along."
 		fi
 		exit 0
 	fi
 done
-echo "${NEW} is not back after 5 minutes; a restart brings back the flashed image" >&2
+echo "No confirmed trial boot after 5 minutes. Allow time for the 15-minute timer and a reboot." >&2
 exit 1

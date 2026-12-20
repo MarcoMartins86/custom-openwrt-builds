@@ -204,25 +204,42 @@ For an extender already running OpenWrt:
 
 It uploads the image, checks it, and upgrades the extender over SSH, then waits for it to
 come back with the image's revision and the host key in `private/known_hosts`. The SSH key
-and known-hosts file come from `private/.env`, see [Settings](#settings). The running
-system's settings are not kept, except a powerline pairing made with the pair button: the
-extender stays in the network it paired with, see [Good to know](#good-to-know).
+and known-hosts file come from `private/.env`, see [Settings](#settings). The image
+supplies the settings. Before upgrading, `flash.sh` archives the powerline parameters,
+extracts them in a temporary directory and compares them with the original. If the
+file is missing or the backup fails, the upgrade stops, even with `-y`.
+
+Only for a first installation with **no saved pairing**, use `./flash.sh --no-pairing`.
+This allows a missing file. An existing file still has to pass the backup check.
 
 ### Try an image first
 
-A new image can run from memory before it goes to the flash, with nothing more than SSH:
+Build with your own SSH and Wi-Fi settings first. The public build has no authorized
+SSH key and leaves Wi-Fi disabled. Keep a second way to reach the extender when
+testing a network change. Use the scripts from the same checkout as the image.
 
 ```
 ./try.sh
 ```
 
-It uploads `openwrt-*-initramfs-kexec.elf` and has the running image start it with kexec, in
-place of its own kernel, then waits for the extender to come back with the image's revision,
-running from memory. Once it works, `./flash.sh` flashes the image from there; a restart or a
-power cut brings back the image on the flash instead. It needs an image with kexec on the
-flash, which images from this folder have. An image that already runs from memory leaves too
-little memory for the next one, so `try.sh` restarts the extender into the flashed image
-first. The image it starts gets a copy of the powerline pairing, which `flash.sh` then keeps.
+`try.sh` uploads the kexec ELF and checks its checksum. It waits for a successful
+load and for `/sys/kernel/kexec_loaded` to read `1` before stopping the network.
+An extender already running from RAM first reboots into flash to free memory.
+A successful trial reports the new revision and restores any saved pairing.
+
+**A trial automatically reboots into the flashed image after 15 minutes.** This
+covers a kernel that boots but loses network access. The timer starts on the
+extender even if SSH never reconnects. Only the kexec ELF carries the device
+tree marker that arms it. Flash and serial recovery boots leave it off.
+Rebuild older images before using this version of `try.sh`.
+
+- To stay in RAM after checking connectivity, run `touch /tmp/keep` on the extender.
+- To return to the flashed image, reboot the extender.
+- To install the tested image, run `./flash.sh` on the build host. It disarms the
+  timer before sysupgrade and stops if the timer already claimed the reboot.
+- If `try.sh` times out after five minutes, allow the full 15 minutes plus boot
+  time for the previous system to return. The timer needs early userspace to
+  start. It cannot cover every boot failure.
 
 An image that hangs before it is up does not need a power cut either: the kernel keeps the
 watchdog running through kexec (`watchdog.stop_on_reboot=0` in `kernel.config`), and with
@@ -318,7 +335,9 @@ over the serial port: nothing in it checks a button. It needs a 3.3 V USB serial
 
    `plcboot` ends with `plcboot res: success`; without it, `tftpboot` only prints `T T T`.
 5. The image from memory comes up with the settings of this build, at `LAN_ADDRESS`, and
-   with the extender's host key. Run `KNOWN_HOSTS=private/known_hosts ./flash.sh`.
+   with the extender's host key. Restore the saved pairing parameters before running
+   `KNOWN_HOSTS=private/known_hosts ./flash.sh`. If there was never a saved pairing,
+   use the [first installation option](#flash).
 
 ### Back to TP-Link's firmware
 
