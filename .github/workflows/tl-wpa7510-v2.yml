@@ -34,6 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test the kexec and flash safeguards offline
+        run: sh test/safety.sh
+
       - name: Read the source's commit
         id: source
         run: echo "commit=$(sed -n 's/^OPENWRT_COMMIT=//p' .env)" >> "$GITHUB_OUTPUT"

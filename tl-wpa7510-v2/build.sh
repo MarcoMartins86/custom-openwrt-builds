@@ -217,7 +217,16 @@ if [ $((0x${TEXT} + $(stat -c %s "${KDIR}/vmlinux-initramfs"))) -ne $((0x${DTB_A
 	exit 1
 fi
 KEXEC_TMP="$(mktemp -d)"
-cat "${KDIR}/vmlinux-initramfs" "${KDIR}"/image-*.dtb > "${KEXEC_TMP}/kernel.bin"
+# Only the kexec ELF gets the trial marker. Leave the flash and serial recovery
+# images alone. This MIPS kernel takes its command line from the device tree.
+DTC="$(dirname "${KCONFIG}")/scripts/dtc"
+"${DTC}/dtc" -I dts -O dtb -o "${KEXEC_TMP}/trial.dtbo" <<'EOF'
+/dts-v1/;
+/plugin/;
+&{/chosen} { openwrt,kexec-test; };
+EOF
+"${DTC}/fdtoverlay" -i "${KDIR}"/image-*.dtb -o "${KEXEC_TMP}/trial.dtb" "${KEXEC_TMP}/trial.dtbo"
+cat "${KDIR}/vmlinux-initramfs" "${KEXEC_TMP}/trial.dtb" > "${KEXEC_TMP}/kernel.bin"
 cat > "${KEXEC_TMP}/kernel.ld" << EOF
 OUTPUT_FORMAT("elf32-tradlittlemips")
 OUTPUT_ARCH(mips)

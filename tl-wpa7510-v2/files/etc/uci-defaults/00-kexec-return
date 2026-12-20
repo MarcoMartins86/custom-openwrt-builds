@@ -1,0 +1,12 @@
+# A working kernel keeps feeding the watchdog even if its network never comes up.
+# Only try.sh's ELF has this property. /init belongs to the RAM filesystem.
+[ -e /sys/firmware/devicetree/base/chosen/openwrt,kexec-test ] || exit 0
+[ -x /init ] && grep -q ' / tmpfs ' /proc/mounts || exit 0
+
+# flash.sh must win the rename before it can start sysupgrade.
+setsid sh -c '
+	touch /tmp/kexec-armed || exit 1
+	sleep 900 || exit 1
+	[ -e /tmp/keep ] && exit 0
+	mv /tmp/kexec-armed /tmp/kexec-reboot && reboot
+' </dev/null >/dev/null 2>&1 &
