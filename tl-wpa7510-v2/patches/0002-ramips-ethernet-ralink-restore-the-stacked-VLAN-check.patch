@@ -1,0 +1,50 @@
+ramips: ethernet: ralink: restore the stacked VLAN check
+
+The stack turns off protocol specific checksum offload and TSO for
+frames with more than one VLAN tag. A driver with its own
+ndo_features_check replaces that check and has to call
+vlan_features_check() itself. This one does not, so builds with
+CONFIG_NET_DSA leave the checksum and segmentation of stacked VLAN
+frames to the frame engine, and builds without it do not.
+
+The callback depends on CONFIG_NET_DSA, not on DSA being in use. The
+mt7620 snapshots have it through kmod-dsa, for swconfig devices too.
+
+Call vlan_features_check() to treat these frames the same in all
+builds.
+
+Fixes: 3c0a73b4d202 ("ramips: ethernet: ralink: fix offload with diff dsa tag")
+Assisted-by: Claude:claude-opus-5-5
+Assisted-by: Codex:gpt-6.3-astra
+Signed-off-by: Marco Martins <marcomartins86@gmail.com>
+
+diff --git a/target/linux/ramips/files/drivers/net/ethernet/ralink/mtk_eth_soc.c b/target/linux/ramips/files/drivers/net/ethernet/ralink/mtk_eth_soc.c
+index e99b79ddd7..03549a327b 100644
+--- a/target/linux/ramips/files/drivers/net/ethernet/ralink/mtk_eth_soc.c
++++ b/target/linux/ramips/files/drivers/net/ethernet/ralink/mtk_eth_soc.c
+@@ -863,14 +863,7 @@ static netdev_features_t fe_features_check(struct sk_buff *skb,
+ 					   struct net_device *dev,
+ 					   netdev_features_t features)
+ {
+-	/* No point in doing any of this if neither checksum nor GSO are
+-	 * being requested for this frame. We can rule out both by just
+-	 * checking for CHECKSUM_PARTIAL
+-	 */
+-	if (skb->ip_summed != CHECKSUM_PARTIAL)
+-		return features;
+-
+-	if (netdev_uses_dsa(dev)) {
++	if (skb->ip_summed == CHECKSUM_PARTIAL && netdev_uses_dsa(dev)) {
+ 		const struct dsa_device_ops *tag_ops = dev->dsa_ptr->tag_ops;
+ 
+ 		/* RTL8_4 hides the L2 ethertype this driver relies on for
+@@ -883,7 +876,8 @@ static netdev_features_t fe_features_check(struct sk_buff *skb,
+ 			features &= ~(NETIF_F_CSUM_MASK | NETIF_F_GSO_MASK);
+ 	}
+ 
+-	return features;
++	/* This callback replaces the stack's own check for stacked tags */
++	return vlan_features_check(skb, features);
+ }
+ #endif
+ 
