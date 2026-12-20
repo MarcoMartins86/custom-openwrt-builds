@@ -6,10 +6,18 @@ powerline. The extender has a MediaTek MT7620A with 2.4 GHz Wi-Fi, an MT7610E fo
 64 MB of memory and 8 MB of flash, and a Broadcom BCM60350 powerline chip with the
 Ethernet socket behind it.
 
-The build pins a commit of [`tl-wpa7510-v2-pr`](https://github.com/MarcoMartins86/openwrt/tree/tl-wpa7510-v2),
-the branch submitted to OpenWrt. It adds the device, `bcmplcd`, which loads the powerline
-chip's firmware at every start and keeps its settings, and `bcmplc`, which pairs it.
+The build pins a [test revision](https://github.com/MarcoMartins86/openwrt/commit/fdeb63f8fc4be11daf23869fbd6f1b2cae627ad6)
+of the [device port](https://github.com/openwrt/openwrt/pull/26820) on OpenWrt main.
+It includes `bcmplcd`, which loads the powerline chip's firmware at every start and
+keeps its settings, and `bcmplc`, which pairs it.
 Two patches here let OpenWrt's image tool build images for this model.
+
+The BCM60350 bridges the Ethernet socket and the powerline network to one link on
+the SoC. The board uses `eth0` directly for LAN and leaves out the `swconfig` package.
+The [MT7620 driver](https://github.com/openwrt/openwrt/commit/598dab8db5f8ff303077894c701af1a8192c50e1)
+sets the internal switch to transparent mode. This device's `kernel.config` also
+disables `SWCONFIG` and `AR8216_PHY`. Other MT7620 boards may need them to separate
+their LAN and WAN ports.
 
 What the extender does once flashed:
 
@@ -185,9 +193,9 @@ the SDK container, with the settings in `.env`
 its image has none of the private settings; the image to flash is built on your own machine
 as above. The run keeps the image's package list.
 
-To update the build, set `OPENWRT_COMMIT` in `.env` to the full commit ID from
-`tl-wpa7510-v2-pr`. Keep a tag for each pinned commit in the fork, such as
-`builds/tl-wpa7510-v2/47ea67c4df`, so a fresh clone can still find it after a rebase.
+To update the build, set `OPENWRT_COMMIT` in `.env` to the full commit ID of the
+device port. Keep a tag for each pinned commit in the fork, such as
+`builds/tl-wpa7510-v2/fdeb63f8fc`, so a fresh clone can still find it after a rebase.
 
 Check the version in `tools/firmware-utils/Makefile` when updating the pin. Drop each
 patch in `firmware-utils-patches/` once that version includes the fix. When both are
