@@ -48,7 +48,7 @@ The inputs are all in this folder:
 | `patches/` | Changes to OpenWrt's source: IPv6 made optional again, and frames on a VLAN leave the Ethernet port with the right VLAN ID |
 | `firmware-utils-patches/` | The TL-WPA7510 v2 flash layout for `tplink-safeloader` and a fix that gives the file system the full space after the kernel |
 | `kernel-patches/` | Fixes for the kernel, added to OpenWrt's own: without them, starting another kernel with kexec ends in a kernel BUG, or the new kernel can hang at its start |
-| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download, frees what it holds when it restarts and no longer stops sending when its reports on sent frames go missing, and the devices on 2.4 GHz share its airtime, so one download no longer holds up the others |
+| `mac80211-patches/` | Changes to mac80211, the kernel's Wi-Fi stack, and its drivers, added to OpenWrt's own patches for them in the folder of the same name: the transmit queues hold at most 1/32 of the memory, the 2.4 GHz radio keeps sending when a station leaves in the middle of a download, frees what it holds when it restarts and no longer stops sending when its reports on sent frames go missing, and the devices on 2.4 GHz share its airtime, so one download no longer holds up the others, and its driver forgets a device that leaves before the device is freed |
 | `ksyms-keep.txt` | The kernel exports the image's modules use, which the kernel keeps; it drops the rest. `ksyms.sh` makes it from a build's modules |
 | `files/` | Files copied into the image: the first-boot scripts |
 | `private/files/` | The same, for files that should not be public: the SSH keys allowed in, and the extender's host key, which the first build makes. Not in the repo |
@@ -173,9 +173,10 @@ measured on the device's branch, in bytes:
 | The 2.4 GHz radio no longer stops sending when its reports on sent frames go missing (`mac80211-patches/rt2x00/623-06-…`, `623-07-…`, [Good to know](#good-to-know)) | 0 | +72 |
 | The device's port as submitted to OpenWrt, on a newer OpenWrt and without swconfig | −3,213 | +57,992 |
 | Frames on a VLAN leave the Ethernet port with the right VLAN ID (`patches/0002-…`, `0003-…`, [Good to know](#good-to-know)) | −2,237 | 0 |
-| **The image now** | **1,984,327** | **2,332,772** |
+| The 2.4 GHz driver forgets a device that leaves before the device is freed, also when the radio restarts, with the airtime patches as now proposed (`mac80211-patches/rt2x00/630-…`, `631-…`, `subsys/307-…`, `rt2x00/632-…`, [Good to know](#good-to-know)) | 0 | −1,200 |
+| **The image now** | **1,984,373** | **2,331,664** |
 
-That leaves 1,777,749 bytes, 1.8 MB, for the settings.
+That leaves 1,778,811 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -496,7 +497,7 @@ an install from the web page, which changes it.
   behind the one that had filled it. The driver stops taking frames when fewer than 7 of its
   64 places are free, and takes more as soon as one frame has gone out, so while one device
   downloaded, the others hardly got a turn on 2.4 GHz. `mac80211-patches/rt2x00/632-…` makes
-  the driver report the airtime of every frame it sends, so mac80211 shares the airtime
+  the driver estimate the airtime of each frame it sends, so mac80211 shares the airtime
   between the devices that have something to receive (airtime fairness): a device that keeps
   the queue full gives up its turn once it has had its share. `subsys/307-…` lets a station
   that found the queue full keep its place, so it goes first next time. It leaves stations to
@@ -516,5 +517,8 @@ an install from the web page, which changes it.
   alone, as on a driver without airtime reporting, kept the pings about as short but gave
   less: 15.6, 17.3 and 15.8 Mbit/s. Taking one of two downloading laptops off the extender in
   the middle, eight times in different ways, with and without airtime fairness, left the
-  other one downloading and the washer's pings under 50 ms (median) after each one. They
-  are patches proposed for OpenWrt's main branch; drop them once the fork has them.
+  other one downloading and the washer's pings under 50 ms (median) after each one. The
+  driver finds the device of each report in a table of the devices it knows, but took a
+  device out of it only after mac80211 could already have freed it: `rt2x00/631-…` takes it
+  out before that, and `630-…` also clears the table's last place when the radio restarts.
+  They are patches proposed for OpenWrt's main branch; drop them once the fork has them.
