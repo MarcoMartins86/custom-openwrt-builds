@@ -1,5 +1,8 @@
+From e017e259029a3e5936119bf8063b9bac2479794a Mon Sep 17 00:00:00 2001
 From: Marco Martins <marcomartins86@gmail.com>
-Subject: [PATCH] wifi: mac80211: keep the place of TXQs that find their hw queue stopped
+Date: Thu, 17 Dec 2026 21:02:01 +0000
+Subject: [PATCH] wifi: mac80211: keep the place of TXQs that find their hw
+ queue stopped
 
 ieee80211_handle_wake_tx_queue() serves the active TXQs of an AC in
 schedule order: it pushes each one until ieee80211_tx_dequeue() returns
@@ -28,9 +31,9 @@ runs is served in the same round as before. With airtime fairness,
 ieee80211_return_txq() already puts a station's TXQ back at the head
 and the airtime deficit decides the order, so such TXQs are left to it.
 
-With this, the same pings had a median of 60 ms and no loss with three
-stations downloading, and a median of 29 ms and a 95th percentile of
-43 ms with one. The stations now take turns at each wake, so a slower
+With this, the same pings had a median of 60 ms and 0.03% loss with
+three stations downloading, and a median of 29 ms and a 95th percentile
+of 43 ms with one. The stations now take turns at each wake, so a slower
 one gets more airtime than before, and the total rate drops: 15.6 Mbit/s
 instead of 18.0 with three stations (two 802.11n, one 802.11g), 17.3
 instead of 18.5 and 15.8 instead of 19.2 with two of them. One station
@@ -41,8 +44,8 @@ ran for 60 s, three times with three stations.
 This only acts while a hardware queue is stopped, only in the generic
 handler, and not for stations under airtime fairness; drivers with their
 own wake_tx_queue handler are not affected. Of the drivers on the
-generic handler, ath11k and ath12k stop their queues only while they
-recover from a firmware crash.
+generic handler, ath11k and ath12k stop their queues themselves only
+when they reset the device or recover from a firmware crash.
 
 A TXQ kept aside can still be unlinked while it waits, when its station
 goes away or into power save: ieee80211_txq_purge() and the power save
@@ -54,10 +57,14 @@ downloading, and pings to a third station had a median under 50 ms after
 each removal; where some were lost, as many voice pings were lost too.
 
 Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 ---
+ net/mac80211/util.c | 64 ++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 58 insertions(+), 6 deletions(-)
+
 --- a/net/mac80211/util.c
 +++ b/net/mac80211/util.c
-@@ -283,7 +283,7 @@
+@@ -283,7 +283,7 @@ __le16 ieee80211_ctstoself_duration(stru
  }
  EXPORT_SYMBOL(ieee80211_ctstoself_duration);
  
@@ -66,7 +73,7 @@ Assisted-by: Claude:claude-opus-5-5
  			       struct ieee80211_sub_if_data *sdata,
  			       struct ieee80211_txq *queue)
  {
-@@ -291,6 +291,7 @@
+@@ -291,6 +291,7 @@ static void wake_tx_push_queue(struct ie
  		.sta = queue->sta,
  	};
  	struct sk_buff *skb;
@@ -74,7 +81,7 @@ Assisted-by: Claude:claude-opus-5-5
  
  	while (1) {
  		skb = ieee80211_tx_dequeue(&local->hw, queue);
-@@ -298,7 +299,45 @@
+@@ -298,7 +299,45 @@ static void wake_tx_push_queue(struct ie
  			break;
  
  		drv_tx(local, &control, skb);
@@ -120,11 +127,12 @@ Assisted-by: Claude:claude-opus-5-5
  }
  
  /* wake_tx_queue handler for driver not implementing a custom one*/
-@@ -308,16 +347,24 @@
+@@ -308,16 +347,29 @@ void ieee80211_handle_wake_tx_queue(stru
  	struct ieee80211_local *local = hw_to_local(hw);
  	struct ieee80211_sub_if_data *sdata = vif_to_sdata(txq->vif);
  	struct ieee80211_txq *queue;
 +	LIST_HEAD(waiting);
++	bool kept = false;
 +	u8 ac = txq->ac;
  
  	spin_lock(&local->handle_wake_tx_queue_lock);
@@ -139,13 +147,17 @@ Assisted-by: Claude:claude-opus-5-5
 +		if (wake_tx_push_queue(local, sdata, queue) ||
 +		    !wake_tx_keep_place(local, queue, &waiting))
 +			ieee80211_return_txq(hw, queue, false);
++		else
++			kept = true;
  	}
 -	ieee80211_txq_schedule_end(hw, txq->ac);
 +	ieee80211_txq_schedule_end(hw, ac);
 +
-+	spin_lock_bh(&local->active_txq_lock[ac]);
-+	list_splice(&waiting, &local->active_txqs[ac]);
-+	spin_unlock_bh(&local->active_txq_lock[ac]);
++	if (kept) {
++		spin_lock_bh(&local->active_txq_lock[ac]);
++		list_splice(&waiting, &local->active_txqs[ac]);
++		spin_unlock_bh(&local->active_txq_lock[ac]);
++	}
 +
  	spin_unlock(&local->handle_wake_tx_queue_lock);
  }
