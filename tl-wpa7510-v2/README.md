@@ -520,12 +520,15 @@ an install from the web page, which changes it.
   did, gave the PC and the USB adapter 36% and 63% of their rates alone (two runs), against
   48% and 52% (three runs), and in four runs with several devices downloading the driver
   found 10% to 11% fewer A-MPDUs than the radio's own counters, their mean size within 0.1
-  frames. Taking one of two downloading laptops off the extender in the middle, eight times
-  in different ways, with and without airtime fairness, left the other one downloading and
-  the washer's pings under 50 ms (median) after each one. The driver finds the device of each
-  report in a table of the devices it knows, but took a device out of it only after mac80211
-  could already have freed it: `rt2x00/631-…` takes it out before that, and `630-…` also
-  clears the table's last place when the radio restarts.
+  frames. Taking one of two downloading computers off the extender in the middle, eight times
+  in different ways, the extender kept sending to the other one at every sample, about once a
+  second, while it stayed connected, and the washer's best-effort pings had medians of 37 ms
+  or less after each one. After one test that deleted the laptop only in the kernel
+  (`iw station del`), hostapd still listed it, and the laptop stayed off the network for
+  nearly five minutes, until it was removed through hostapd. The driver finds the device of
+  each report in a table of the devices it knows, but took a device out of it only after
+  mac80211 could already have freed it: `rt2x00/631-…` takes it out before that, and `630-…`
+  also clears the table's last place when the radio restarts.
 - **An upload no longer shuts out the downloads**: mac80211 shares the airtime by what each
   device receives and what it sends, but the driver reported only what it sends, so a device
   that uploaded looked as if it used almost no airtime. `mac80211-patches/rt2x00/633-…` makes
