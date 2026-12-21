@@ -25,17 +25,16 @@ charged.
 rt2800 marks the frames it receives in an A-MPDU. The frames of an
 A-MPDU after the first from the same WCID share its preamble, so they
 are charged only for their own length. mt76x02, which uses the same
-AMPDU and RSSI bits, takes a valid RSSI as the mark of the last frame
-of an A-MPDU, and so does this. On MT7620, though, the RSSI bit was set
-on only 7 of 106,074 frames marked as in an A-MPDU while one station
+AMPDU and RSSI bits, takes a valid RSSI as the mark of the last frame of
+an A-MPDU, and so does this. On MT7620, though, the RSSI bit was set on
+only 7 of 106,074 frames marked as in an A-MPDU while one station
 downloaded, and on fewer than 2 in 1,000 while an 802.11n station
-uploaded. Consecutive A-MPDUs from the same WCID can therefore share
-one estimated preamble there: each after the first is then charged
-40 us too little with one spatial stream and 44 us with two. That is
-under 3% of an A-MPDU of 20
-full-size frames at MCS 15, but more for short A-MPDUs, such as of TCP
-acknowledgements. The same happens wherever the last frame of an
-A-MPDU is lost.
+uploaded. Consecutive A-MPDUs from the same WCID can therefore share one
+estimated preamble there: each after the first is then charged 40 us too
+little with one spatial stream and 44 us with two. That is under 3% of
+an A-MPDU of 20 full-size frames at MCS 15, but more for short A-MPDUs,
+such as of TCP acknowledgements. The same happens wherever the last
+frame of an A-MPDU is lost.
 
 mac80211 deducts the airtime of received frames from a station's share
 only while its queue of the same access category has been active in
