@@ -501,25 +501,26 @@ an install from the web page, which changes it.
   the driver estimate the airtime of each frame it sends, so mac80211 shares the airtime
   between the devices that have something to receive (airtime fairness): a device that keeps
   the queue full gives up its turn once it has had its share. The frames the radio sends in
-  one A-MPDU share a preamble, and the driver counts one for them; in four runs with several
-  devices downloading, it found 10% to 11% fewer A-MPDUs than the radio's own counters, their
-  mean size within 0.1 frames. `subsys/307-…` lets a station that found the queue full keep
-  its place, so it goes first next time. It leaves stations to airtime fairness where that is
-  on, so it only acts for drivers that report no airtime, or here if airtime fairness is
-  switched off. Without either, with three devices downloading, the Odyssey's pings to the LG
-  washer, also on 2.4 GHz, took 302 ms (median) and 24% were lost. With the patches as they
-  are now, counting the airtime of sent frames only, as 632 alone does, and measured with
-  60-second downloads to a PC (802.11n), a second laptop (802.11n) and an 802.11g USB
-  adapter, with rates from the extender's counters: the PC and the USB adapter got 48% and
-  52% of the rate each had alone, and 29.4 Mbit/s together, against 27% and 71% and 23.6
-  Mbit/s with airtime fairness switched off, as with 307 alone, and the washer's pings took
-  30 ms against 36 (the median of the runs' medians; three runs each). Counting a preamble
-  for every frame, as the driver first did, gave the PC 36% of its rate alone and both 25.9
-  Mbit/s (two runs). With the laptop downloading as well, only one run with airtime fairness
-  was valid: 26.5 Mbit/s in all, against 25.4 with it switched off and 30.6 with a preamble
-  for every frame (two runs each), so that comparison needs more runs. Voice-priority pings,
-  on a queue of their own, had a median of 20 to 26 ms either way. The PC alone got 43
-  Mbit/s. Taking one of two downloading laptops off the extender in the middle, eight times
+  one A-MPDU share a preamble, and the driver counts one for them. `subsys/307-…` lets a
+  station that found the queue full keep its place, so it goes first next time. It leaves
+  stations to airtime fairness where that is on, so it only acts for drivers that report no
+  airtime, or here if airtime fairness is switched off. Without either, with three devices
+  downloading, the Odyssey's pings to the LG washer, also on 2.4 GHz, took 302 ms (median)
+  and 24% were lost. With the patches as they are now, counting the airtime of sent frames
+  only, as 632 alone does, and measured with 60-second downloads to a PC (802.11n), a second
+  laptop (802.11n) and an 802.11g USB adapter, with rates from the extender's counters: the
+  PC and the USB adapter got 33.1 Mbit/s together, 48% and 63% of the rate each had alone,
+  against 16.0 Mbit/s, 14% and 88%, with airtime fairness switched off, as with 307 alone.
+  With the laptop downloading as well, the three got 30.2 Mbit/s, the PC 27%, the laptop 30%
+  and the USB adapter 48%, against 18.5 Mbit/s, 11%, 17% and 68%. The washer's pings took 25
+  and 28 ms against 56 and 52 (the median of the runs' medians; three runs each, and each
+  device once alone in the same session: the PC at 57, the laptop at 35 and the USB adapter
+  at 9.3 Mbit/s), and voice-priority ones 20 and 22 ms against 38 and 35. In an earlier test
+  on a build with counters added, counting a preamble for every frame, as the driver first
+  did, gave the PC and the USB adapter 36% and 63% of their rates alone (two runs), against
+  48% and 52% (three runs), and in four runs with several devices downloading the driver
+  found 10% to 11% fewer A-MPDUs than the radio's own counters, their mean size within 0.1
+  frames. Taking one of two downloading laptops off the extender in the middle, eight times
   in different ways, with and without airtime fairness, left the other one downloading and
   the washer's pings under 50 ms (median) after each one. The driver finds the device of each
   report in a table of the devices it knows, but took a device out of it only after mac80211
@@ -531,14 +532,18 @@ an install from the web page, which changes it.
   the driver also estimate the airtime of each frame it receives and charge it to the device
   that sent it. The extender can only hold back what it sends to that device, mostly TCP
   acknowledgements, which slows the upload. Counting the airtime of received frames as well
-  as of sent ones, against sent ones only: while the PC uploaded, the laptop downloaded at
-  8.3 Mbit/s instead of 1.3 (21% of the 39.5 it got alone instead of 3%), and the USB adapter
-  at 3.7 instead of 0.55 (of 16.4), for 5% and 10% less in total. With the PC and the USB
-  adapter both uploading, their rates came to 23.3 and 24.4 Mbit/s instead of 41.5 and 16.3,
-  and the total fell by 18%: the slower USB adapter got 74% of its rate alone instead of 49%,
-  and 71% of the two devices' reported received airtime instead of 47%. The washer's
-  best-effort pings took 20 to 35 ms longer (the median of the runs' medians), and its
-  voice-priority ones longer too. The radio marks the frames it receives in an A-MPDU, but on
-  this chip it hardly ever marks the last one, so the A-MPDUs a device sends back to back can
-  count as one, each after the first a preamble (40 or 44 µs) short. These and the patches
-  above are proposed for OpenWrt's main branch; drop them once the fork has them.
+  as of sent ones, against sent ones only (three runs each, and each device once alone in
+  each direction): while the PC uploaded, the laptop downloaded at 6.7 Mbit/s instead of 0.95
+  (17% of the 38.7 it got alone instead of 2%), for about the same total, and the USB adapter
+  at 2.5 instead of 0.5 (19% of 13.3 instead of 4%), for 10% less in total. With the PC and
+  the USB adapter both uploading, the total fell by 4%, and by 18% in an earlier run with a
+  stronger signal from the USB adapter; the USB adapter got 62% of the 26.1 Mbit/s it had
+  alone instead of 54%, and 57% of the two devices' reported received airtime instead of 48%.
+  The washer's best-effort pings took 87 ms instead of 70 next to the laptop's download and
+  168 instead of 94 next to the USB adapter's (the median of the runs' medians), about 115 ms
+  either way with the two uploads, and its voice-priority pings took longer next to the
+  downloads and changed little with the two uploads. The radio marks the frames it receives
+  in an A-MPDU, but on this chip it hardly ever marks the last one, so the A-MPDUs a device
+  sends back to back can count as one, each after the first a preamble (40 or 44 µs) short.
+  These and the patches above are proposed for OpenWrt's main branch; drop them once the fork
+  has them.

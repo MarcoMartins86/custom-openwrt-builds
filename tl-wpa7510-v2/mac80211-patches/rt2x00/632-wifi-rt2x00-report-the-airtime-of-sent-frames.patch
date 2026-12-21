@@ -35,19 +35,26 @@ not charged, and neither are attempts beyond the four status rates
 rt2x00 records for a frame. Each charged frame costs one or two airtime
 estimates and taking the queue lock of its access category.
 
-On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with mac80211
-keeping the place of TXQs whose hw queue is stopped, an 802.11n station
-and an 802.11g one downloading over TCP got 48% and 52% of the rate
-each had alone, and 27% and 71% with airtime fairness switched off in
-debugfs on the same image, which schedules as without this. Their total
-rate was 29.4 Mbit/s instead of 23.6, and best-effort pings to an idle
-third station had a median of 30 ms instead of 36, as the median of
-the runs' medians (three runs each; rates from the AP's station byte
-counters). Charged a preamble for every frame instead, the two
-stations got 36% and 63% of the rate each had alone (two runs). In the
-four runs with several stations downloading with this, the driver
-estimated 10% to 11% fewer A-MPDUs than the hardware's TX_AGG counters
-gave, and their mean size differed by less than 0.1 frames.
+On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with mac80211 keeping
+the place of TXQs whose hw queue is stopped, an 802.11n station and an
+802.11g one downloading over TCP got 27.3 and 5.8 Mbit/s, 48% and 63% of
+the rate each had alone, and 7.8 and 8.2 Mbit/s, 14% and 88%, with
+airtime fairness switched off in debugfs, which schedules as without
+this: 33.1 Mbit/s in total instead of 16.0. With a second 802.11n
+station downloading too, the total was 30.2 Mbit/s instead of 18.5, and
+the first 802.11n station, the second and the 802.11g one got 27%, 30%
+and 48% of the rate each had alone instead of 11%, 17% and 68%.
+Best-effort pings to an idle station had a median of 25 and 28 ms
+instead of 56 and 52, as the median of the runs' medians. Each case ran
+three times for a minute and each station once alone in the same
+session, at 56.6, 34.6 and 9.3 Mbit/s in that order; rates come from the
+AP's station byte counters. In an earlier test on a build of the same
+code with counters added, charging a preamble for every frame gave the
+first two stations 36% and 63% of the rates they had alone (two runs),
+against 48% and 52% with this (three runs); in its four valid runs with
+several stations downloading under this, the driver estimated 10% to 11%
+fewer A-MPDUs than the hardware's TX_AGG counters gave, and their mean
+size differed by less than 0.1 frames.
 
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>

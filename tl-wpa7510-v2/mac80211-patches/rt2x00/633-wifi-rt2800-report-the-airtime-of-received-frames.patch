@@ -48,20 +48,24 @@ are counted as long ones.
 
 On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2), counting the airtime
 of received frames as well as of sent ones, instead of only of sent ones
-(airtime_flags 3 against 1 on the same image): while an 802.11n station
-uploaded over TCP, another 802.11n station downloaded at 8.3 Mbit/s
-instead of 1.3, 21% instead of 3% of the 39.5 Mbit/s it had alone, and
-an 802.11g station at 3.7 Mbit/s instead of 0.55, 23% instead of 3% of
-16.4. The upload slowed more than that, so the total rate fell by 5% and
+(airtime_flags 3 against 1): while an 802.11n station uploaded over TCP,
+another 802.11n station downloaded at 6.7 Mbit/s instead of 0.95, 17%
+instead of 2% of the 38.7 Mbit/s it had alone, for about the same total
+rate, 61.6 Mbit/s instead of 61.9. An 802.11g station downloaded at 2.5
+Mbit/s instead of 0.5, 19% instead of 4% of 13.3, and the total fell by
 10%. With the 802.11n and the 802.11g station both uploading over TCP,
-their rates came to 23.3 and 24.4 Mbit/s instead of 41.5 and 16.3, and
-the total fell by 18%: the 802.11g station got 74% of the rate it had
-alone instead of 49%, and 71% of the two stations' reported RX airtime
-instead of 47%. Pings to an idle station took longer in all three, best
-effort and voice alike: best-effort ones had a median of 83 ms instead
-of 62, 107 instead of 72 and 163 instead of 133, as the median of the
-runs' medians. Each case ran three or four times for a minute, the pings
-in one or two of them, with rates from the AP's station byte counters.
+the total fell by 4%, to 41.6 Mbit/s, and the 802.11g station got 62% of
+the 26.1 Mbit/s it had alone instead of 54%, and 57% of the two
+stations' reported RX airtime instead of 48%. Best-effort pings to an
+idle station had a median of 87 ms instead of 70 with the 802.11n
+download and 168 instead of 94 with the 802.11g one, as the median of
+the runs' medians, and 116 ms against 115 with the two uploads.
+Voice-priority pings also took longer in the two mixed cases and changed
+little with the two uploads. Each case ran three times for a minute and
+each station once alone in each direction tested, in the same session;
+rates come from the AP's station byte counters. An earlier run of the
+same cases on a test build of the same code, with a stronger signal from
+the 802.11g station, gave a total 5%, 10% and 18% lower.
 Each data frame received from a station costs a WCID lookup, one or two
 airtime estimates and taking the queue lock of its access category.
 Writing 1 to the airtime_flags file of mac80211 in debugfs stops
