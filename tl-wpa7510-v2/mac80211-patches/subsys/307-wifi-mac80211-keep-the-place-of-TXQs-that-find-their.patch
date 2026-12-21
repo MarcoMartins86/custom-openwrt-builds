@@ -31,9 +31,9 @@ runs is served in the same round as before. With airtime fairness,
 ieee80211_return_txq() already puts a station's TXQ back at the head
 and the airtime deficit decides the order, so such TXQs are left to it.
 
-With this, the same pings had a median of 60 ms and no loss with three
-stations downloading, and a median of 29 ms and a 95th percentile of
-43 ms with one. The stations now take turns at each wake, so a slower
+With this, the same pings had a median of 60 ms and 0.03% loss with
+three stations downloading, and a median of 29 ms and a 95th percentile
+of 43 ms with one. The stations now take turns at each wake, so a slower
 one gets more airtime than before, and the total rate drops: 15.6 Mbit/s
 instead of 18.0 with three stations (two 802.11n, one 802.11g), 17.3
 instead of 18.5 and 15.8 instead of 19.2 with two of them. One station
