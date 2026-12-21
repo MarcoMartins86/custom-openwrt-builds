@@ -103,7 +103,7 @@ inside double quotes still on `$`, `\` and backticks.
 
 | Setting | Default | What it sets |
 |---|---|---|
-| `OPENWRT_VERSION` | `25.12.6` | OpenWrt release to build |
+| `OPENWRT_VERSION` | `25.12.7` | OpenWrt release to build |
 | `OPENWRT_COMMIT` | a commit of `openwrt-25.12` after 25.12.6 | A later commit of the release's branch to build instead of the tag, for fixes not in a release yet; empty for the tag. The image keeps the release's name, and its revision in `/etc/openwrt_release` names the commit. Once `OPENWRT_VERSION` moves to a release that has the commit, the build takes the tag |
 | `OPENWRT_GIT` | OpenWrt's GitHub repository | Where the source comes from |
 | `AP_NAME` | `wr941` | Host name |
