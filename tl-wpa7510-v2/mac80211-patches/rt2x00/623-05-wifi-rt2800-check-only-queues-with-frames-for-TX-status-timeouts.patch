@@ -25,9 +25,12 @@ second, two such restarts ended it 45 and 39 times in 25 s.
 
 Skip empty queues, as rt2800_txdone_nostatus() does. The check is in
 rt2800lib, so it also covers the same loop in rt2800usb_work_txdone().
-After two such restarts with this, the check met the entries left 15
-and 40 times and the loop never started. It costs one read of the
-queue length per TX queue and check.
+With this, after a restart that left 58 BE entries that way (the
+previous patch made to find the TX DMA busy), the TX done work,
+requested 300 times through a test switch right after it, at least 4 s
+after the last use of those entries, found one of them at the done
+index of the empty BE queue in 210 checks, and the loop never started.
+It costs one read of the queue length per TX queue and check.
 
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>

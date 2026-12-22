@@ -29,11 +29,13 @@ done. rt2800mmio does not look at the entry: rt2x00lib_clear_entry()
 clears its flags before it moves the done index, and a TX status timer
 that ran in between would find nothing waiting in a full queue.
 
-TODO-RESULTS (old code): With a test patch that lets the BE ring fill up
-and drops the TX statuses that come while a queue is full, the BE queue
-stopped in each of 5 one-minute runs without this, 23 times in all, and
-with this and the next patch in none of 4. It costs a test of the device
-type, or on rt2800usb of the done entry's flags, where the indexes meet.
+With a test patch that lets the BE ring fill up and drops the TX
+statuses that come while a queue is full, the BE queue stopped in each
+of 5 one-minute runs without this on an earlier version of this series,
+23 times in all. With this and the next patch it stopped in none of 4,
+in which the TX status timeout completed 1088-2403 entries per run. It
+costs a test of the device type, or on rt2800usb of the done entry's
+flags, where the indexes meet.
 
 Fixes: e5ceab9df437 ("rt2800mmio: use timer and work for handling tx statuses timeouts")
 Assisted-by: Claude:claude-opus-5-5

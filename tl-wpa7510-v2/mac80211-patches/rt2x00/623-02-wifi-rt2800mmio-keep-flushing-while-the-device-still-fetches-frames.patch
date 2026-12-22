@@ -19,9 +19,11 @@ or one still draining after 1 s.
 
 rt2x00mac_flush() flushes the TX queues one after another, and each
 queue that drains that way can make the flush return up to 0.75 s later,
-with the queues of the interface stopped meanwhile. Frames queued in
-that time would have waited behind the departed station's frames in the
-ring anyway. TODO-RESULTS (old code): With this, 26 departures gave no warning.
+with the queues of the interface stopped meanwhile. The frames of the
+draining queue would have waited behind the departed station's frames
+in the ring anyway, but those of the other queues wait as well. With
+this, 12 such departures and 4 low-ACK kicks by hostapd gave no
+warning.
 
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>

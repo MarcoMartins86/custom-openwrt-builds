@@ -21,7 +21,7 @@ rt2800mmio_clear_entry() then hands the descriptor back to the CPU
 (TXD_W1_DMA_DONE set) while TX_DTX_IDX still points at it. The DMA engine
 stops there with INT_SOURCE_CSR_TX_COHERENT and sends nothing more, on
 any queue, until the DMA busy watchdog restarts the hardware 5-8 s later.
-Every client of the radio loses its connection meanwhile.
+Traffic to every client of the radio stops meanwhile.
 
 Seen on an MT7620 AP (TP-Link TL-WPA7510 v2) with 20 ms register
 samples: a station left during a download, the flush timed out the 40
@@ -41,12 +41,13 @@ the entry's descriptor, whose DMA done bit is still set from its last
 use, so read the bit under the queue's TX lock, which it holds across
 both. rt2800usb has no get_entry_state(), so nothing changes there.
 
-TODO-RESULTS (old code): On that AP a station leaving in the middle of a download corrupted the
-ring in 2 of 2 tries without this. With it, 26 such departures and 8
-low-ACK kicks by hostapd gave no TX coherent and no restart, also with
-the BE ring full. It costs one read of a descriptor word in coherent
-memory and an uncontended spin lock per TX status and per timeout
-check.
+On that AP a station leaving in the middle of a download corrupted the
+ring in 2 of 2 tries without this. With this and the following
+patches, 12 such departures and 4 low-ACK kicks by hostapd gave no TX
+coherent and no restart, although the DMA engine fell 19 to 57 entries
+behind the driver in 10 of them. It costs one read of a descriptor word
+in coherent memory and one take of the queue's TX lock per TX status
+and per timeout check.
 
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>
