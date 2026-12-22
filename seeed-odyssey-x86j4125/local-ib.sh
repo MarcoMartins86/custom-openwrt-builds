@@ -38,10 +38,10 @@ rm -f "${HERE}"/kmods/out/*.apk
 find "${TARGETS}" -name 'kmod-*.apk' -exec cp -t "${HERE}/kmods/out/" {} +
 
 # Packages the tree patches on top of the release go in the ImageBuilder's own
-# folder. Their release number is above OpenWrt's, so the image takes them.
+# folder. Their version or release number is above OpenWrt's, so the image takes them.
 # procd: fixes for its fork/exec signal race, https://github.com/openwrt/openwrt/issues/26003
 # fstools: the boot file system check in the log, https://github.com/openwrt/fstools/pull/23
-# ubox: the log file gets what was logged at boot, https://github.com/openwrt/openwrt/pull/26126
+# ubox: the log file gets what was logged at boot, https://github.com/openwrt/ubox/pull/14
 FROM_TREE=""
 for name in procd procd-seccomp procd-ujail block-mount blockd fstools ubox logd getrandom; do
 	file="$(find "${TREE}/bin" -name "${name}-[0-9]*.apk" | head -1)"

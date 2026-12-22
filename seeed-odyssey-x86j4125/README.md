@@ -80,7 +80,8 @@ release:
   ([openwrt/fstools#23](https://github.com/openwrt/fstools/pull/23));
 - the log file on the data partition starting each boot with what was logged before it
   could be opened, such as the kernel's messages and that check
-  ([openwrt/openwrt#26126](https://github.com/openwrt/openwrt/pull/26126)).
+  ([openwrt/ubox#14](https://github.com/openwrt/ubox/pull/14)), with the ubox version of
+  OpenWrt's main branch that this change is for.
 
 The source is [MarcoMartins86/openwrt](https://github.com/MarcoMartins86/openwrt), branch
 `odyssey-25.12.7`: the release in `.env` with those changes. It is built with the
@@ -103,8 +104,8 @@ IB_DIR="$(pwd)/local-ib" ./build.sh
 `local-ib.sh` extracts the tree's ImageBuilder into `local-ib/` and copies the tree's
 kernel modules into `kmods/out/`, in place of the SDK's. That kernel is not OpenWrt's, so
 modules can only come from the tree: `apk add` on the router cannot add OpenWrt's. It also
-puts the tree's procd, fstools and ubox packages into the ImageBuilder, whose release
-number is above OpenWrt's. Every other package comes from the release's repositories as
+puts the tree's procd, fstools and ubox packages into the ImageBuilder, whose version or
+release number is above OpenWrt's. Every other package comes from the release's repositories as
 usual.
 
 One more change does not come from the tree: `files/etc/init.d/dockerd` replaces the init
