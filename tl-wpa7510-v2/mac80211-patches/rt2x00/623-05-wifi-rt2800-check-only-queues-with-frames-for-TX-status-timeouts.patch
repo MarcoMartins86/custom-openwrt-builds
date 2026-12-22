@@ -37,7 +37,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 
 --- a/drivers/net/wireless/ralink/rt2x00/rt2800lib.c
 +++ b/drivers/net/wireless/ralink/rt2x00/rt2800lib.c
-@@ -1231,6 +1231,13 @@ bool rt2800_txstatus_timeout(struct rt2x
+@@ -1239,6 +1239,13 @@ bool rt2800_txstatus_timeout(struct rt2x
  	struct queue_entry *entry;
  
  	tx_queue_for_each(rt2x00dev, queue) {

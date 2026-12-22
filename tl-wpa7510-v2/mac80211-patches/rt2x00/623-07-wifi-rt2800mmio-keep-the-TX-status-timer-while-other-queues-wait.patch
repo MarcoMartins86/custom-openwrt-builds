@@ -12,24 +12,54 @@ If that queue is stopped, so that no kicked frame starts the timer
 again, and its statuses do not come, nothing checks its timeouts any
 more: its entries stay, and so does the stop.
 
-Leave the timer running. rt2800mmio_tx_sta_fifo_timeout() returns
-without restarting it when no queue waits for a status, so all it costs
-is one run of the timer after the last frame. With the test patch of
-the previous fix, the BE queue still stopped in 2 of 4 one-minute runs
-with that fix alone, 6 times, and in none of 4 with this as well. A
-queue cleared its last entry while another one held frames 168 times
-in 15 minutes of those runs.
+The timer loses that queue in two more ways. Every kick starts it again
+200 ms ahead, so steady traffic on another queue, such as a voice call,
+keeps postponing it. And when it finds TX statuses in the FIFO, it only
+schedules the TX status tasklet, which neither checks timeouts nor
+starts the timer again: if the rest of the statuses do not come, nothing
+checks them.
+
+Leave the timer running when a queue clears its last entry, start it on
+a kick only if it is not queued yet, and have it always queue the TX
+done work, which completes the statuses it fetched, checks the timeouts
+and starts the timer again while statuses are missing. It stops by
+itself once no queue waits for a status.
+
+As the work now runs about every 200 ms while frames flow, hand the TX
+statuses to mac80211 there as the tasklet does: with bottom halves off
+and the RX tasklet disabled, as ieee80211_tx_status_skb() must not run
+beside ieee80211_rx(). The work already completed timed-out entries
+without that.
+
+TODO-RESULTS (old code): With the test patch of the previous fix, the BE
+queue still stopped in 2 of 4 one-minute runs with that fix alone, 6
+times, and in none of 4 with this as well. A queue cleared its last
+entry while another one held frames 168 times in 15 minutes of those
+runs. Cost: work runs per second, longest run, throughput and ping.
 
 Fixes: e5ceab9df437 ("rt2800mmio: use timer and work for handling tx statuses timeouts")
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 ---
- drivers/net/wireless/ralink/rt2x00/rt2800mmio.c | 4 ----
- 1 file changed, 4 deletions(-)
+ .../net/wireless/ralink/rt2x00/rt2800mmio.c   | 21 ++++++++++---------
+ 1 file changed, 11 insertions(+), 10 deletions(-)
 
 --- a/drivers/net/wireless/ralink/rt2x00/rt2800mmio.c
 +++ b/drivers/net/wireless/ralink/rt2x00/rt2800mmio.c
-@@ -716,10 +716,6 @@ void rt2800mmio_clear_entry(struct queue
+@@ -527,8 +527,10 @@ void rt2800mmio_kick_queue(struct data_q
+ 		qid = rt2x00_ac_to_hwq(queue->qid);
+ 		rt2x00mmio_register_write(rt2x00dev, TX_CTX_IDX(qid),
+ 					  entry->entry_idx);
+-		hrtimer_start(&rt2x00dev->txstatus_timer,
+-			      TXSTATUS_TIMEOUT, HRTIMER_MODE_REL);
++		/* Do not let steady traffic postpone the timeouts. */
++		if (!hrtimer_is_queued(&rt2x00dev->txstatus_timer))
++			hrtimer_start(&rt2x00dev->txstatus_timer,
++				      TXSTATUS_TIMEOUT, HRTIMER_MODE_REL);
+ 		break;
+ 	case QID_MGMT:
+ 		entry = rt2x00queue_get_entry(queue, Q_INDEX);
+@@ -729,10 +731,6 @@ void rt2800mmio_clear_entry(struct queue
  		word = rt2x00_desc_read(entry_priv->desc, 1);
  		rt2x00_set_field32(&word, TXD_W1_DMA_DONE, 1);
  		rt2x00_desc_write(entry_priv->desc, 1, word);
@@ -40,3 +70,32 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  	}
  }
  EXPORT_SYMBOL_GPL(rt2800mmio_clear_entry);
+@@ -880,9 +878,14 @@ static void rt2800mmio_work_txdone(struc
+ 	       rt2800_txstatus_timeout(rt2x00dev)) {
+ 
+ 		tasklet_disable(&rt2x00dev->txstatus_tasklet);
++		/* mac80211 wants TX statuses with BHs off and not beside RX. */
++		tasklet_disable(&rt2x00dev->rxdone_tasklet);
++		local_bh_disable();
+ 		rt2800_txdone(rt2x00dev, UINT_MAX);
+ 		rt2800_txdone_nostatus(rt2x00dev);
++		tasklet_enable(&rt2x00dev->rxdone_tasklet);
+ 		tasklet_enable(&rt2x00dev->txstatus_tasklet);
++		local_bh_enable();
+ 	}
+ 
+ 	if (rt2800_txstatus_pending(rt2x00dev))
+@@ -901,11 +904,9 @@ static enum hrtimer_restart rt2800mmio_t
+ 	if (!rt2800_txstatus_pending(rt2x00dev))
+ 		goto out;
+ 
++	/* The work also checks the timeouts, and starts the timer again. */
+ 	rt2800mmio_fetch_txstatus(rt2x00dev);
+-	if (!kfifo_is_empty(&rt2x00dev->txstatus_fifo))
+-		tasklet_schedule(&rt2x00dev->txstatus_tasklet);
+-	else
+-		queue_work(rt2x00dev->workqueue, &rt2x00dev->txdone_work);
++	queue_work(rt2x00dev->workqueue, &rt2x00dev->txdone_work);
+ out:
+ 	return HRTIMER_NORESTART;
+ }

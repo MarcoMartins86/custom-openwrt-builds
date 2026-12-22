@@ -755,6 +755,7 @@ rt2800_reset_tuner
 rt2800_rfkill_poll
 rt2800_set_rts_threshold
 rt2800_sta_add
+rt2800_sta_pre_rcu_remove
 rt2800_sta_remove
 rt2800_txdone
 rt2800_txdone_nostatus
@@ -869,6 +870,7 @@ strcasecmp
 strcmp
 strlen
 strnlen
+synchronize_irq
 synchronize_net
 synchronize_rcu
 sysfs_create_link
