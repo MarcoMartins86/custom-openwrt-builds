@@ -175,9 +175,10 @@ measured on the device's branch, in bytes:
 | Frames on a VLAN leave the Ethernet port with the right VLAN ID (`patches/0002-…`, `0003-…`, [Good to know](#good-to-know)) | −2,237 | 0 |
 | The 2.4 GHz driver forgets a device that leaves before the device is freed, also when the radio restarts, with the airtime patches as now proposed (`mac80211-patches/rt2x00/630-…`, `631-…`, `subsys/307-…`, `rt2x00/632-…`, [Good to know](#good-to-know)); the kernel and the packing differ a little from one build to the next | +46 | −1,108 |
 | The 2.4 GHz driver counts one preamble for the frames it sends in one A-MPDU, and the airtime of the frames it receives as well (`mac80211-patches/rt2x00/632-…`, `633-…`, [Good to know](#good-to-know)) | 0 | +572 |
-| **The image now** | **1,984,373** | **2,332,236** |
+| The 2.4 GHz fixes for a station leaving, a restart and missing reports in their reworked form, and one more kernel export for them (`mac80211-patches/rt2x00/623-…`, `632-…`, `ksyms-keep.txt`, [Good to know](#good-to-know)) | +74 | +240 |
+| **The image now** | **1,984,447** | **2,332,476** |
 
-That leaves 1,778,239 bytes, 1.8 MB, for the settings.
+That leaves 1,777,925 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -447,33 +448,47 @@ an install from the web page, which changes it.
   a download, because it left or because hostapd dropped it for missing ACKs, the driver of
   the 2.4 GHz radio (rt2800) could hand back transmit slots before the radio's DMA engine had
   read them. The DMA engine then stopped, and the radio sent nothing until the driver's
-  watchdog restarted it 5 to 8 seconds later: every device on 2.4 GHz lost its connection.
+  watchdog restarted it 5 to 8 seconds later: no device on 2.4 GHz got anything meanwhile.
   It happened three times in about a day, each time a tablet with a weak signal was dropped
   while downloading. `mac80211-patches/rt2x00/623-01-…` hands back only the slots the DMA
-  engine has read, which it marks in each slot. After such a departure the radio works
+  engine has read, which it marks in each slot. It reads that mark under the lock the driver
+  holds while it puts a new frame in a slot, so it cannot see the mark a slot kept from its
+  last use, which only a second processor core could. After such a departure the radio works
   through the frames it still holds for that station, up to 0.88 seconds measured, and
   `623-02-…` lets the flush that follows wait for that, up to 1 second, instead of giving up
   after 250 ms with "Queue 2 failed to flush". Measured on the device with a laptop that
   left in the middle of a download or was dropped the way hostapd drops a station: without
-  the patches the radio stopped in 2 of 2 departures; with them, 34 rounds gave no stop and
-  no warning, and so did 16 more with the three patches of the next entry added. They cost
-  one more read of memory for each frame sent and each timeout check, and the flush after
-  such a departure can end up to 0.75 seconds later; the frames queued meanwhile would have
-  waited behind those of the station that left anyway. They are patches proposed for
-  OpenWrt's main branch; drop them once the fork has them.
+  the patches the radio stopped in 2 of 2 departures; with their first version, 34 rounds
+  gave no stop and no warning, and so did 16 more with the three patches of the next entry
+  added. With the patches as they are now, 16 rounds with a PC (12 departures, 4 drops) gave
+  no stop and no warning either, and samples of the radio's registers every 20 ms never
+  showed the error that stops the DMA engine. They cost one more read of memory, under a
+  lock, for each frame sent and each timeout check, and the flush after such a departure
+  can end up to 0.75 seconds later for each queue still draining; frames for that queue
+  would have waited behind those of the station that left anyway, but the other queues
+  wait as well. They are patches proposed for OpenWrt's main branch; drop them once the
+  fork has them.
 - **What a 2.4 GHz restart leaves behind**: when the 2.4 GHz radio restarts, as the driver's
   watchdog restarts it when its DMA engine stops, the driver left the frames still in its
   transmit rings. Their memory was never freed, and their slots kept marks that, once the
   radio was back, could make the driver's transmit-done work loop for ever: in one test that
   hung the whole extender until its hardware watchdog reset it. `623-04-…` hands those
-  frames back when the radio goes off, `623-03-…` lets the driver report them as dropped
-  rather than as failed, and `623-05-…` keeps a mark left behind from starting that loop.
-  Reported as failed, the frames left for a device that was downloading got it disconnected
-  by hostapd for missing ACKs at each of 12 restarts; reported as dropped, at none of 12.
-  Measured on the device, restarts left up to 91 frames behind without the patches and none
-  with them; handing them back takes up to half a millisecond per restart, and they were
-  lost anyway. They belong to the same proposal for OpenWrt's main branch; drop them with
-  the others.
+  frames back when the radio goes off, once the driver's report timer and work have stopped
+  and the DMA engine is idle, `623-03-…` lets the driver report them as dropped rather than
+  as failed, and `623-05-…` keeps a mark left behind from starting that loop. If the DMA
+  engine has not stopped after 1 to 2 seconds, the frames stay, as before: it could still
+  read them. Measured on the device, restarts left up to 91 frames behind without the
+  patches. With the patches as they are now, 21 restarts with a PC downloading, 18 of them
+  with the DMA engine paused for 2 seconds first, as when it hangs, kept the PC connected
+  every time, and where counted (9 restarts) 44 to 60 frames went back per restart, in 0.17
+  to 0.29 ms, with nothing left behind. When the DMA engine did not stop (forced by a test
+  switch), so that the frames stayed as before, hostapd dropped the PC for missing ACKs
+  about a second after each of 3 restarts, for reasons not known (the frames left, or the
+  restart taking 1 to 2 seconds longer); after one of them the driver's check met the marks
+  of the frames left 210 times and never looped. In a test of the patches' first
+  version, the frames left, reported as failed, got a downloading device disconnected at
+  each of 12 restarts, and reported as dropped, at none of 12. They belong to the same
+  proposal for OpenWrt's main branch; drop them with the others.
 - **2.4 GHz best effort stops for good**: the driver of the 2.4 GHz radio completes a frame
   whose report from the radio is overdue after 2 seconds, but it checks for such frames only
   while its report timer runs, and two things stopped that timer while frames still waited.
@@ -481,7 +496,10 @@ an install from the web page, which changes it.
   meet in an empty queue and in a full one alike: with all 64 slots in use it saw nothing
   waiting (`mac80211-patches/rt2x00/623-06-…`). And the timer serves all four queues, but
   the driver stopped it whenever any queue sent its last frame, a single voice frame for
-  example (`623-07-…`). It happened once here: a PC left in the middle of a download while
+  example (`623-07-…`). When the reports came only through the timer, as while a ring is
+  full, the timer passed them on and stopped without checking for overdue frames: with
+  `623-07-…` its work checks them and starts the timer again, and steady traffic no longer
+  puts the timer off. It happened once here: a PC left in the middle of a download while
   the best-effort ring was full, the radio sent no reports for its 64 frames, and best
   effort on 2.4 GHz sent nothing for 6 minutes, until a restart. The radio's DMA engine was
   idle, so the driver's watchdog did not step in. A ring fills up although the driver stops
@@ -489,9 +507,16 @@ an install from the web page, which changes it.
   straight to the driver. With a test switch that let the ring fill up and dropped the
   reports that came while it was full, best effort stopped in each of 5 one-minute runs
   without `623-06-…`, 23 times in all, in 2 of 4 with `623-06-…` alone, and in none of 4
-  with both. They cost one more check where the two positions meet and one more run of the
-  report timer after the last frame of a burst. They belong to the same proposal for
-  OpenWrt's main branch; drop them with the others.
+  with both, in the patches' first version, and in none of 4 with the patches as they are
+  now. When the switch let 1, 5 or 16 of the reports of a full ring through and dropped the
+  rest, best effort came back within 2.2 seconds all 90 times with them. With the timer as
+  it was, a report timeout ended it only 11 of 31 times, after up to 27 seconds, and 18
+  times best effort stood still until a test guard restarted the radio. They cost one more
+  check where the two positions meet and, while frames wait for their reports, about five
+  runs a second of the timer and the work behind it, at most 0.66 ms each; downloads, pings
+  and the processor load were the same as with the timer as it was (three one-minute
+  downloads each). They belong to the same proposal for OpenWrt's main branch; drop them
+  with the others.
 - **One download no longer holds up the other devices**: mac80211 hands the 2.4 GHz radio's
   driver (rt2800) the frames of each station in turn, until the driver's queue is full. A
   station that found the queue full got nothing, but still went to the back of the line,

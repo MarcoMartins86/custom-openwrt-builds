@@ -13,13 +13,17 @@ rt2800mmio_flush_queue() gave up after 250 ms with "Queue 2 failed to
 flush" in 5 of 20 departures while the queue drained normally.
 
 Unless the frames are to be dropped, keep waiting while the queue's DMA
-index moves, for up to 1 s in all. A flush that sees no progress for
-250 ms ends as before, so the warning again means a queue that is stuck.
+index moves, for up to 1 s per queue. A flush that sees no progress for
+250 ms ends as before, so the warning again means a queue that is stuck,
+or one still draining after 1 s.
 
-Such a flush returns up to 0.75 s later, with the queues of the
-interface stopped meanwhile. Frames queued in that time would have
-waited behind the departed station's frames in the ring anyway. With
-this, 26 departures gave no warning.
+rt2x00mac_flush() flushes the TX queues one after another, and each
+queue that drains that way can make the flush return up to 0.75 s later,
+with the queues of the interface stopped meanwhile. The frames of the
+draining queue would have waited behind the departed station's frames
+in the ring anyway, but those of the other queues wait as well. With
+this, 12 such departures and 4 low-ACK kicks by hostapd gave no
+warning.
 
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>
