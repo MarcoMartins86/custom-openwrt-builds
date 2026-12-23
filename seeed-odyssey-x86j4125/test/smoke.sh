@@ -66,9 +66,11 @@ OUT="$(python3 "$Q/ser.py" sh 180 \
 	'S="'"${NETPROBE_SYSLOG}"'"; [ "$(uci -q get netprobe.main.syslog)" = "$S" ] || f="$f netprobe-syslog"' \
 	'for a in $S; do ubus call service list | grep -q "\"syslog-$a\"" || f="$f netprobe-syslog-$a"; done' \
 	'if [ -z "$f" ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL:$f"; fi')"
-case "$OUT" in
-	*"SMOKE PASS"*) f="" ;;
-	*"SMOKE FAIL:"*) f="$(echo "$OUT" | sed -n 's/^SMOKE FAIL://p')" ;;
+# Only the line the VM printed counts: the output also holds the commands themselves
+RESULT="$(echo "$OUT" | grep -E '^SMOKE (PASS$|FAIL:)')"
+case "$RESULT" in
+	"SMOKE PASS") f="" ;;
+	"SMOKE FAIL:"*) f="${RESULT#SMOKE FAIL:}" ;;
 	*) f=" no-answer" ;;
 esac
 
