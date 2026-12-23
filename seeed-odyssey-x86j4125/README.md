@@ -192,7 +192,7 @@ without a browser warning, from the LAN and the VPN:
 |---|---|
 | `odyssey.name.duckdns.org` | LuCI; the name is `ROUTER_NAME` |
 | `ha.name.duckdns.org` | Home Assistant; the name is `HOME_ASSISTANT_NAME` |
-| Each one in `SITES` | Another device's web page, such as `xeroca=https://192.168.2.50` for a printer |
+| Each one in `SITES` | Another device's web page, such as `xeroca=https://192.168.2.50` for a printer, or a static site in a folder on the router, such as `list=/mnt/data/www/list` |
 
 `LETSENCRYPT=` (empty) leaves all of it out, and LuCI keeps port 443 to itself.
 
@@ -204,6 +204,8 @@ without a browser warning, from the LAN and the VPN:
 - **nginx** takes ports 80 and 443 and passes each name on to its site. LuCI's own web server
   moves to port 8443, where it stays reachable directly, at `https://192.168.2.1:8443`, should
   nginx fail. A device in `SITES` keeps its own certificate; browsers only see the router's.
+  A folder in `SITES` is served as it is. On the data partition it survives a flash, and
+  replacing the files updates the site.
 - **The names in the LAN and the VPN** lead to the router; everyone else gets the home's
   public address, where nothing is open. VPN devices connect to the VPN by a name the router
   leaves alone, such as `vpn.name.duckdns.org`: DuckDNS answers every name under its own with

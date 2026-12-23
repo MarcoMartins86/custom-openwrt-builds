@@ -2,8 +2,9 @@
 # With the Let's Encrypt certificate (99-acme_config), the router's sites open
 # by name: LuCI at <ROUTER_NAME>.<name>, Home Assistant at <HOME_ASSISTANT_NAME>.
 # <name>, and whatever SITES adds. nginx takes ports 80 and 443 and passes each
-# name on to its site; LuCI's own web server moves to port 8443, where it also
-# stays reachable directly should nginx fail.
+# name on to its site, or serves the site's folder itself; LuCI's own web
+# server moves to port 8443, where it also stays reachable directly should
+# nginx fail.
 . /etc/build.env
 HOST="$(uci -q get acme.router.domains | sed 's/^\*\.//')"
 if [ -n "${HOST}" ] && [ -x /etc/init.d/nginx ]; then
@@ -73,6 +74,13 @@ server {
 }
 EOI
 		for site in ${SITE_LIST}; do
+			# A folder: "no-cache" lets browsers keep the files, but ask each
+			# time whether they changed, so an update shows at once
+			case "${site#*=}" in
+				/*) SERVE="root ${site#*=};
+		add_header Cache-Control no-cache;" ;;
+				*) SERVE="proxy_pass ${site#*=};" ;;
+			esac
 			cat << EOI
 
 server {
@@ -82,7 +90,7 @@ server {
 	client_max_body_size 0;
 	large_client_header_buffers 4 16k;
 	location / {
-		proxy_pass ${site#*=};
+		${SERVE}
 	}
 }
 EOI
