@@ -110,8 +110,10 @@ usual.
 
 One more change does not come from the tree: `files/etc/init.d/dockerd` replaces the init
 script of the release's `dockerd` package with one that stops Docker on reboot and poweroff
-([openwrt/packages#30840](https://github.com/openwrt/packages/pull/30840)). It goes once
-the package has that change; until then, compare it with the package's script whenever the
+([openwrt/packages#30840](https://github.com/openwrt/packages/pull/30840)). One line is only
+here: at a shutdown the script ignores procd's SIGTERM, which gives the containers 25 seconds
+instead of 15, as a margin for Home Assistant. The file goes once the package has that change
+and 15 seconds are enough; until then, compare it with the package's script whenever the
 release changes.
 
 The images are compressed with `pigz`, on every core. Where it is missing, as in OpenWrt's
