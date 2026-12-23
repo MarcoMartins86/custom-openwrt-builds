@@ -4,4 +4,4 @@
 
 # Argon theme, https://github.com/jerrykuku/luci-theme-argon. Since 3.0 it includes its
 # settings page; luci-app-argon-config is only kept for installations being upgraded.
-acd55dc750842c408e707972c5bf5d7680122898f1a03028eecd95f169478dbc  https://github.com/jerrykuku/luci-theme-argon/releases/download/v3.2.2/luci-theme-argon-3.2.2-r1.apk
+26ca08c4dc17b6be2015f36c33dd4f3480d1ec17bc91c386a0447b5bbf2cf54b  https://github.com/jerrykuku/luci-theme-argon/releases/download/v3.2.3/luci-theme-argon-3.2.3-r1.apk
