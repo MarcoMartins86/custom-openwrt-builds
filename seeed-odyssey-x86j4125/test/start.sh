@@ -20,7 +20,7 @@ Q="$(cd "$(dirname "$0")" && pwd)"
 # the router's LAN address and the first three numbers of its network, taken as a /24
 LANIP="${LAN_ADDRESS%/*}"
 LANNET="${LANIP%.*}"
-IMG=${IMG:-$(ls "$Q"/../binaries/openwrt-*-ext4-combined-efi.img.gz 2>/dev/null | head -1)}
+IMG=${IMG:-$(ls "$Q/../binaries/openwrt-${OPENWRT_VERSION}"-*-ext4-combined-efi.img.gz 2>/dev/null | head -1)}
 SIZE=${1:-8G}
 BUS=${2:-sata}
 cd "$Q"
