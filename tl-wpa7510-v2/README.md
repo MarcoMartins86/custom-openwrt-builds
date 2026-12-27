@@ -6,7 +6,7 @@ powerline. The extender has a MediaTek MT7620A with 2.4 GHz Wi-Fi, an MT7610E fo
 64 MB of memory and 8 MB of flash, and a Broadcom BCM60350 powerline chip with the
 Ethernet socket behind it.
 
-The build pins a [test revision](https://github.com/MarcoMartins86/openwrt/commit/fdeb63f8fc4be11daf23869fbd6f1b2cae627ad6)
+The build pins a [test revision](https://github.com/MarcoMartins86/openwrt/commit/db4dfd76fbbd41cc7166c4704eac80be4a0c1578)
 of the [device port](https://github.com/openwrt/openwrt/pull/26820) on OpenWrt main.
 It includes `bcmplcd`, which loads the powerline chip's firmware at every start and
 keeps its settings, and `bcmplc`, which pairs it.
@@ -169,16 +169,17 @@ measured on the device's branch, in bytes:
 | Wi-Fi transmit queues that hold at most 1/32 of the memory (`mac80211-patches/`, [Good to know](#good-to-know)) | −20 | +156 |
 | The 2.4 GHz radio keeps sending when a station leaves in the middle of a download (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +16 |
 | A restart of the 2.4 GHz radio frees the frames it held and leaves nothing that can hang it (`mac80211-patches/rt2x00/`, [Good to know](#good-to-know)) | 0 | +228 |
-| The devices on 2.4 GHz share its airtime, and one download no longer holds up the others (`mac80211-patches/subsys/307-…`, `rt2x00/632-…`, [Good to know](#good-to-know)) | 0 | +1,032 |
-| The 2.4 GHz radio no longer stops sending when its reports on sent frames go missing (`mac80211-patches/rt2x00/623-06-…`, `623-07-…`, [Good to know](#good-to-know)) | 0 | +72 |
+| The devices on 2.4 GHz share its airtime, and one download no longer holds up the others (`mac80211-patches/subsys/611-…`, `rt2x00/637-…`, [Good to know](#good-to-know)) | 0 | +1,032 |
+| The 2.4 GHz radio no longer stops sending when its reports on sent frames go missing (`mac80211-patches/rt2x00/623-07-…` and a patch OpenWrt has since, [Good to know](#good-to-know)) | 0 | +72 |
 | The device's port as submitted to OpenWrt, on a newer OpenWrt and without swconfig | −3,213 | +57,992 |
 | Frames on a VLAN leave the Ethernet port with the right VLAN ID (`patches/0002-…`, `0003-…`, [Good to know](#good-to-know)) | −2,237 | 0 |
-| The 2.4 GHz driver forgets a device that leaves before the device is freed, also when the radio restarts, with the airtime patches as now proposed (`mac80211-patches/rt2x00/630-…`, `631-…`, `subsys/307-…`, `rt2x00/632-…`, [Good to know](#good-to-know)); the kernel and the packing differ a little from one build to the next | +46 | −1,108 |
-| The 2.4 GHz driver counts one preamble for the frames it sends in one A-MPDU, and the airtime of the frames it receives as well (`mac80211-patches/rt2x00/632-…`, `633-…`, [Good to know](#good-to-know)) | 0 | +572 |
-| The 2.4 GHz fixes for a station leaving, a restart and missing reports in their reworked form, and one more kernel export for them (`mac80211-patches/rt2x00/623-…`, `632-…`, `ksyms-keep.txt`, [Good to know](#good-to-know)) | +74 | +240 |
-| **The image now** | **1,984,447** | **2,332,476** |
+| The 2.4 GHz driver forgets a device that leaves before the device is freed, also when the radio restarts, with the airtime patches as now proposed (two patches OpenWrt has since, `mac80211-patches/subsys/611-…`, `rt2x00/637-…`, [Good to know](#good-to-know)); the kernel and the packing differ a little from one build to the next | +46 | −1,108 |
+| The 2.4 GHz driver counts one preamble for the frames it sends in one A-MPDU, and the airtime of the frames it receives as well (`mac80211-patches/rt2x00/637-…`, `638-…`, [Good to know](#good-to-know)) | 0 | +572 |
+| The 2.4 GHz fixes for a station leaving, a restart and missing reports in their reworked form, and one more kernel export for them (`mac80211-patches/rt2x00/623-…`, `637-…`, `ksyms-keep.txt`, [Good to know](#good-to-know)) | +74 | +240 |
+| A newer OpenWrt, which changed how the 2.4 GHz driver receives; three fixes for what a restart mixes up; six more kernel exports (`mac80211-patches/rt2x00/624-…`, `ksyms-keep.txt`, [Good to know](#good-to-know)) | −178 | +2,392 |
+| **The image now** | **1,984,269** | **2,334,868** |
 
-That leaves 1,777,925 bytes, 1.8 MB, for the settings.
+That leaves 1,775,711 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -200,7 +201,7 @@ as above. The run keeps the image's package list.
 
 To update the build, set `OPENWRT_COMMIT` in `.env` to the full commit ID of the
 device port. Keep a tag for each pinned commit in the fork, such as
-`builds/tl-wpa7510-v2/fdeb63f8fc`, so a fresh clone can still find it after a rebase.
+`builds/tl-wpa7510-v2/db4dfd76fb`, so a fresh clone can still find it after a rebase.
 
 Check the version in `tools/firmware-utils/Makefile` when updating the pin. Drop each
 patch in `firmware-utils-patches/` once that version includes the fix. When both are
@@ -446,28 +447,26 @@ an install from the web page, which changes it.
   branch; drop it once the fork has it.
 - **2.4 GHz stops when a station leaves**: when a station stopped answering in the middle of
   a download, because it left or because hostapd dropped it for missing ACKs, the driver of
-  the 2.4 GHz radio (rt2800) could hand back transmit slots before the radio's DMA engine had
-  read them. The DMA engine then stopped, and the radio sent nothing until the driver's
-  watchdog restarted it 5 to 8 seconds later: no device on 2.4 GHz got anything meanwhile.
-  It happened three times in about a day, each time a tablet with a weak signal was dropped
-  while downloading. `mac80211-patches/rt2x00/623-01-…` hands back only the slots the DMA
-  engine has read, which it marks in each slot. It reads that mark under the lock the driver
-  holds while it puts a new frame in a slot, so it cannot see the mark a slot kept from its
-  last use, which only a second processor core could. After such a departure the radio works
-  through the frames it still holds for that station, up to 0.88 seconds measured, and
-  `623-02-…` lets the flush that follows wait for that, up to 1 second, instead of giving up
-  after 250 ms with "Queue 2 failed to flush". Measured on the device with a laptop that
-  left in the middle of a download or was dropped the way hostapd drops a station: without
-  the patches the radio stopped in 2 of 2 departures; with their first version, 34 rounds
-  gave no stop and no warning, and so did 16 more with the three patches of the next entry
-  added. With the patches as they are now, 16 rounds with a PC (12 departures, 4 drops) gave
-  no stop and no warning either, and samples of the radio's registers every 20 ms never
-  showed the error that stops the DMA engine. They cost one more read of memory, under a
-  lock, for each frame sent and each timeout check, and the flush after such a departure
-  can end up to 0.75 seconds later for each queue still draining; frames for that queue
-  would have waited behind those of the station that left anyway, but the other queues
-  wait as well. They are patches proposed for OpenWrt's main branch; drop them once the
-  fork has them.
+  the 2.4 GHz radio (rt2800) could hand back transmit slots before the radio's DMA engine
+  had read them. The DMA engine then stopped, and the radio sent nothing, usually until the
+  driver's watchdog restarted it 5 to 8 seconds later: no device on 2.4 GHz got anything
+  meanwhile. It happened three times in about a day, each time a tablet with a weak signal
+  was dropped while downloading. `mac80211-patches/rt2x00/623-01-…` hands back only the
+  slots the DMA engine has read, which it marks in each slot. It reads that mark under the
+  lock the driver holds while it puts a new frame in a slot, so it cannot see the mark a
+  slot kept from its last use, which only a second processor core could. After such a
+  departure the radio works through the frames it still holds for that station, for up to
+  2.7 seconds measured, and `623-02-…` lets the flush that follows wait for that, up to 1
+  second, instead of giving up after 250 ms with "Queue 2 failed to flush". Measured on the
+  device with a laptop downloading: without the patches, its departure upset the DMA engine
+  2 of 2 times, once for 2 seconds and once until the watchdog stepped in. With them as they
+  are now, 14 departures and 2 drops the way hostapd drops a station gave no stop and no
+  warning, and samples of the radio's registers every 20 ms never showed the error that
+  stops the DMA engine. They cost one more read of memory, under a lock, for each frame sent
+  and each timeout check, and the flush after such a departure can end up to 0.75 seconds
+  later for each queue still draining; frames for that queue would have waited behind those
+  of the station that left anyway, but the other queues wait as well. They are patches
+  proposed for OpenWrt's main branch; drop them once the fork has them.
 - **What a 2.4 GHz restart leaves behind**: when the 2.4 GHz radio restarts, as the driver's
   watchdog restarts it when its DMA engine stops, the driver left the frames still in its
   transmit rings. Their memory was never freed, and their slots kept marks that, once the
@@ -476,102 +475,96 @@ an install from the web page, which changes it.
   frames back when the radio goes off, once the driver's report timer and work have stopped
   and the DMA engine is idle, `623-03-…` lets the driver report them as dropped rather than
   as failed, and `623-05-…` keeps a mark left behind from starting that loop. If the DMA
-  engine has not stopped after 1 to 2 seconds, the frames stay, as before: it could still
-  read them. Measured on the device, restarts left up to 91 frames behind without the
-  patches. With the patches as they are now, 21 restarts with a PC downloading, 18 of them
-  with the DMA engine paused for 2 seconds first, as when it hangs, kept the PC connected
-  every time, and where counted (9 restarts) 44 to 60 frames went back per restart, in 0.17
-  to 0.29 ms, with nothing left behind. When the DMA engine did not stop (forced by a test
-  switch), so that the frames stayed as before, hostapd dropped the PC for missing ACKs
-  about a second after each of 3 restarts, for reasons not known (the frames left, or the
-  restart taking 1 to 2 seconds longer); after one of them the driver's check met the marks
-  of the frames left 210 times and never looped. In a test of the patches' first
-  version, the frames left, reported as failed, got a downloading device disconnected at
-  each of 12 restarts, and reported as dropped, at none of 12. They belong to the same
-  proposal for OpenWrt's main branch; drop them with the others.
+  engine has not stopped, the frames stay, as before: it could still read them. Measured on
+  the device, 25 restarts with a PC downloading handed back 33 to 65 frames each, in 0.13 to
+  0.37 ms. With the patches as they are now, 12 more restarts, 10 of them with the DMA
+  engine paused for 2 seconds first, as when it hangs, kept the PC connected and its
+  download running every time, and so did 4 in which a test switch made the frames stay. In
+  a test of the patches' first version, the frames left, reported as failed, got a
+  downloading device disconnected at each of 12 restarts, and reported as dropped, at none
+  of 12. They belong to the same proposal for OpenWrt's main branch; drop them with the
+  others.
+- **What a 2.4 GHz restart mixes up**: the radio numbers its stations and counts the
+  encrypted packets per number, and the driver keeps those counts over a restart so that
+  connections survive it. But it gave the stations their numbers anew, in the order they
+  came back. If one had left before, another could get its number and its count, under its
+  own old key, and a lower count makes the station drop everything as repeated: it stayed
+  connected but got no data until it joined again. `624-03-…` gives each station the number
+  it had. With such a change forced, a PC's download went on after 20 of 20 restarts with
+  the patch and after none of 8 without. `624-04-…` clears the driver's count of stations by
+  the length of the A-MPDUs they can take: counted again at every restart, a station with a
+  small limit went on limiting the others after it had left (8 KB instead of 16 KB).
+  `624-05-…` clears the marks of the beacons the restart cleared, or the radio could be told
+  to send one too many; I know of no visible effect. They cost next to nothing, belong to
+  the same proposal, and go with the others.
 - **2.4 GHz best effort stops for good**: the driver of the 2.4 GHz radio completes a frame
   whose report from the radio is overdue after 2 seconds, but it checks for such frames only
   while its report timer runs, and two things stopped that timer while frames still waited.
   Its check for waiting frames compared two positions in a queue's ring of 64 slots, which
   meet in an empty queue and in a full one alike: with all 64 slots in use it saw nothing
-  waiting (`mac80211-patches/rt2x00/623-06-…`). And the timer serves all four queues, but
-  the driver stopped it whenever any queue sent its last frame, a single voice frame for
-  example (`623-07-…`). When the reports came only through the timer, as while a ring is
-  full, the timer passed them on and stopped without checking for overdue frames: with
-  `623-07-…` its work checks them and starts the timer again, and steady traffic no longer
-  puts the timer off. It happened once here: a PC left in the middle of a download while
-  the best-effort ring was full, the radio sent no reports for its 64 frames, and best
-  effort on 2.4 GHz sent nothing for 6 minutes, until a restart. The radio's DMA engine was
-  idle, so the driver's watchdog did not step in. A ring fills up although the driver stops
-  a queue when 7 slots are left, because the broadcast frames held for the next beacon go
-  straight to the driver. With a test switch that let the ring fill up and dropped the
-  reports that came while it was full, best effort stopped in each of 5 one-minute runs
-  without `623-06-…`, 23 times in all, in 2 of 4 with `623-06-…` alone, and in none of 4
-  with both, in the patches' first version, and in none of 4 with the patches as they are
-  now. When the switch let 1, 5 or 16 of the reports of a full ring through and dropped the
-  rest, best effort came back within 2.2 seconds all 90 times with them. With the timer as
-  it was, a report timeout ended it only 11 of 31 times, after up to 27 seconds, and 18
-  times best effort stood still until a test guard restarted the radio. They cost one more
-  check where the two positions meet and, while frames wait for their reports, about five
-  runs a second of the timer and the work behind it, at most 0.66 ms each; downloads, pings
-  and the processor load were the same as with the timer as it was (three one-minute
-  downloads each). They belong to the same proposal for OpenWrt's main branch; drop them
-  with the others.
+  waiting. OpenWrt has the fix for that since December 2026. And the timer serves all four
+  queues, but the driver stopped it whenever any queue sent its last frame, a single voice
+  frame for example (`mac80211-patches/rt2x00/623-07-…`). When the reports came only through
+  the timer, as while a ring is full, the timer passed them on and stopped without checking
+  for overdue frames: with `623-07-…` its work checks them and starts the timer again, and
+  steady traffic no longer puts the timer off. It happened once here: a PC left in the
+  middle of a download while the best-effort ring was full, the radio sent no reports for
+  its 64 frames, and best effort on 2.4 GHz sent nothing for 6 minutes, until a restart. The
+  radio's DMA engine was idle, so the driver's watchdog did not step in. A ring fills up
+  although the driver stops a queue when 7 slots are left, because the broadcast frames held
+  for the next beacon go straight to the driver. With a test switch that let the ring fill
+  up and dropped the reports that came while it was full, best effort stopped in each of 5
+  one-minute runs without either fix, 23 times in all, in 2 of 4 with the first alone, and
+  in none of 4 with both. When the switch let 1, 5 or 16 of the reports of a full ring
+  through and dropped the rest, a report timeout got best effort going again within 2.2
+  seconds all 78 times with them, and only 4 of 13 times, after up to 21 seconds, with the
+  timer as it was. They cost, while frames wait for their reports, about five runs a second
+  of the timer and the work behind it, at most 0.58 ms each in a normal download; downloads,
+  pings and the processor load did not change measurably. The patch belongs to the same
+  proposal for OpenWrt's main branch; drop it with the others.
 - **One download no longer holds up the other devices**: mac80211 hands the 2.4 GHz radio's
   driver (rt2800) the frames of each station in turn, until the driver's queue is full. A
   station that found the queue full got nothing, but still went to the back of the line,
   behind the one that had filled it. The driver stops taking frames when fewer than 7 of its
   64 places are free, and takes more as soon as one frame has gone out, so while one device
-  downloaded, the others hardly got a turn on 2.4 GHz. `mac80211-patches/rt2x00/632-…` makes
+  downloaded, the others hardly got a turn on 2.4 GHz. `mac80211-patches/rt2x00/637-…` makes
   the driver estimate the airtime of each frame it sends, so mac80211 shares the airtime
   between the devices that have something to receive (airtime fairness): a device that keeps
   the queue full gives up its turn once it has had its share. The frames the radio sends in
-  one A-MPDU share a preamble, and the driver counts one for them. `subsys/307-…` lets a
+  one A-MPDU share a preamble, and the driver counts one for them. `subsys/611-…` lets a
   station that found the queue full keep its place, so it goes first next time. It leaves
   stations to airtime fairness where that is on, so it only acts for drivers that report no
-  airtime, or here if airtime fairness is switched off. Without either, with three devices
-  downloading, the Odyssey's pings to the LG washer, also on 2.4 GHz, took 302 ms (median)
-  and 24% were lost. With the patches as they are now, counting the airtime of sent frames
-  only, as 632 alone does, and measured with 60-second downloads to a PC (802.11n), a second
-  laptop (802.11n) and an 802.11g USB adapter, with rates from the extender's counters: the
-  PC and the USB adapter got 33.1 Mbit/s together, 48% and 63% of the rate each had alone,
-  against 16.0 Mbit/s, 14% and 88%, with airtime fairness switched off, as with 307 alone.
-  With the laptop downloading as well, the three got 30.2 Mbit/s, the PC 27%, the laptop 30%
-  and the USB adapter 48%, against 18.5 Mbit/s, 11%, 17% and 68%. The washer's pings took 25
-  and 28 ms against 56 and 52 (the median of the runs' medians; three runs each, and each
-  device once alone in the same session: the PC at 57, the laptop at 35 and the USB adapter
-  at 9.3 Mbit/s), and voice-priority ones 20 and 22 ms against 38 and 35. In an earlier test
-  on a build with counters added, counting a preamble for every frame, as the driver first
-  did, gave the PC and the USB adapter 36% and 63% of their rates alone (two runs), against
-  48% and 52% (three runs), and in four runs with several devices downloading the driver
-  found 10% to 11% fewer A-MPDUs than the radio's own counters, their mean size within 0.1
-  frames. Taking one of two downloading computers off the extender in the middle, eight times
-  in different ways, the extender kept sending to the other one at every sample, about once a
-  second, while it stayed connected, and the washer's best-effort pings had medians of 37 ms
-  or less after each one. After one test that deleted the laptop only in the kernel
-  (`iw station del`), hostapd still listed it, and the laptop stayed off the network for
-  nearly five minutes, until it was removed through hostapd. The driver finds the device of
-  each report in a table of the devices it knows, but took a device out of it only after
-  mac80211 could already have freed it: `rt2x00/631-…` takes it out before that, and `630-…`
-  also clears the table's last place when the radio restarts.
+  airtime, or here if airtime fairness is switched off. Measured with 60-second downloads to
+  a PC and a laptop (802.11n) and an 802.11g USB adapter, three runs each, while the Odyssey
+  pinged the idle LG washer, also on 2.4 GHz:
+
+  | Downloading | Total | Washer's pings (median) | Lost |
+  |---|---|---|---|
+  | PC and USB adapter, without the patches | 24.5 Mbit/s | 1.2 s | 55% |
+  | PC and USB adapter, with them | 24.5 Mbit/s | 36 ms | 0% |
+  | All three, without the patches | 30.6 Mbit/s | 2.1 s | 68% |
+  | All three, with them | 26.1 Mbit/s | 32 ms | 1.3% |
+
+  The total with all three is lower because the slow adapter gets more of it. These numbers
+  count the airtime of sent frames only, as 637 alone does. The estimate misses some: only
+  frames whose report the driver can match are charged. Taking the PC or the laptop off the
+  extender in the middle, 15 times in different ways, the extender kept sending to the other
+  one at every sample, about once a second. The driver finds the device of each report in a
+  table of the devices it knows, but took a device out of it only after mac80211 could
+  already have freed it; OpenWrt has the fix for that since December 2026.
 - **An upload no longer shuts out the downloads**: mac80211 shares the airtime by what each
   device receives and what it sends, but the driver reported only what it sends, so a device
-  that uploaded looked as if it used almost no airtime. `mac80211-patches/rt2x00/633-…` makes
-  the driver also estimate the airtime of each frame it receives and charge it to the device
-  that sent it. The extender can only hold back what it sends to that device, mostly TCP
-  acknowledgements, which slows the upload. Counting the airtime of received frames as well
-  as of sent ones, against sent ones only (three runs each, and each device once alone in
-  each direction): while the PC uploaded, the laptop downloaded at 6.7 Mbit/s instead of 0.95
-  (17% of the 38.7 it got alone instead of 2%), for about the same total, and the USB adapter
-  at 2.5 instead of 0.5 (19% of 13.3 instead of 4%), for 10% less in total. With the PC and
-  the USB adapter both uploading, the total fell by 4%, and by 18% in an earlier run with a
-  stronger signal from the USB adapter; the USB adapter got 62% of the 26.1 Mbit/s it had
-  alone instead of 54%, and 57% of the two devices' reported received airtime instead of 48%.
-  The washer's best-effort pings took 87 ms instead of 70 next to the laptop's download and
-  168 instead of 94 next to the USB adapter's (the median of the runs' medians), about 115 ms
-  either way with the two uploads, and its voice-priority pings took longer next to the
-  downloads and changed little with the two uploads. The radio marks the frames it receives
-  in an A-MPDU, but on this chip it hardly ever marks the last one, so the A-MPDUs a device
-  sends back to back can count as one, each after the first a preamble (40 or 44 µs) short.
-  These and the patches above are proposed for OpenWrt's main branch; drop them once the fork
-  has them.
+  that uploaded looked as if it used almost no airtime. `mac80211-patches/rt2x00/638-…`
+  makes the driver also estimate the airtime of each frame it receives and charge it to the
+  device that sent it. The extender can only hold back what it sends to that device, mostly
+  TCP acknowledgements, which slows the upload. Measured as above, against counting sent
+  frames only: while the PC uploaded, the laptop downloaded at 5.2 Mbit/s instead of 1.3
+  (12% of what it got alone instead of 3%) and the USB adapter at 1.7 instead of 0.6 (12%
+  instead of 4%), for about the same total. The PC's upload was 4% to 9% slower, and the
+  washer's pings took longer: 97 ms instead of 78 next to the laptop's download, 196 instead
+  of 101 next to the USB adapter's. With the PC and the USB adapter both uploading, the
+  total stayed the same, and fell by up to 18% in an earlier session with stronger signals.
+  The radio marks the frames it receives in an A-MPDU, but on this chip it hardly ever marks
+  the last one, so the A-MPDUs a device sends back to back can count as one, each after the
+  first a preamble (40 or 44 µs) short. These and the patches above are proposed for
+  OpenWrt's main branch; drop them once the fork has them.

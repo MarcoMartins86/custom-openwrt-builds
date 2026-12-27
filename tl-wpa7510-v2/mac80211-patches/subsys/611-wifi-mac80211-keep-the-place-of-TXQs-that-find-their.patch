@@ -10,17 +10,17 @@ nothing, then returns it to the tail of the schedule. Once the TXQ at the
 head has filled the hardware queue, the TXQs after it find the queue
 stopped, send nothing, and are returned to the tail all the same, behind
 the TXQ that filled it. With a driver that wakes its queue as soon as
-one frame completes, like rt2x00, which stops a queue when fewer than a
-tenth of its entries are free (7 of 64 on rt2800soc) and wakes it as
-soon as one more is, that TXQ goes first at every wake: while one
-station downloads, the others on the AC only get a frame through when
-its TXQ happens to run empty.
+one more entry is free, like rt2x00 (on rt2800soc it stops a queue with
+fewer than 7 of 64 entries free and wakes it with 7), that TXQ goes
+first at every wake: while one station downloads, the frames of the
+others on the AC can wait for seconds, and many are lost.
 
 On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with three stations
-downloading, best-effort pings to a fourth station had a median of
-302 ms and 24% loss, while voice pings, on another hardware queue, had a
-median of 36 ms. With one station downloading, they had a median of
-50 ms and a 95th percentile of 270 ms.
+downloading, 68% of the best-effort pings to a fourth station were lost
+and the answered ones had a median of 2.1 s, while voice pings, on
+another hardware queue, had a median of 20 ms. With one station
+downloading, 39% to 69% were lost, with medians of 0.4 to 2.4 s,
+depending on the station.
 
 Keep a TXQ that sent nothing because its hardware queue is stopped aside
 during the round, and put it back at the head of the schedule after the
@@ -31,15 +31,21 @@ runs is served in the same round as before. With airtime fairness,
 ieee80211_return_txq() already puts a station's TXQ back at the head
 and the airtime deficit decides the order, so such TXQs are left to it.
 
-With this, the same pings had a median of 60 ms and 0.03% loss with
-three stations downloading, and a median of 29 ms and a 95th percentile
-of 43 ms with one. The stations now take turns at each wake, so a slower
-one gets more airtime than before, and the total rate drops: 15.6 Mbit/s
-instead of 18.0 with three stations (two 802.11n, one 802.11g), 17.3
-instead of 18.5 and 15.8 instead of 19.2 with two of them. One station
-alone still downloaded at 31 Mbit/s. Aggregation still works: rt2800
-takes the frames of an aggregate from anywhere in its queue. Downloads
-ran for 60 s, three times with three stations.
+With this, the same pings had a median of 42 ms and no loss with three
+stations downloading, and medians of 25 to 44 ms and at most 1.1% loss
+with one. The stations now take turns at each wake, so a slower one gets
+more of the total than before, and the total rate drops: 21.9 Mbit/s
+instead of 30.6 with three stations (two 802.11n, one 802.11g), and 21.1
+instead of 24.5 with an 802.11n and the 802.11g one. In one run each,
+one station alone downloaded at 31.0, 36.6 and 16.8 Mbit/s instead of
+36.6, 42.5 and 17.9; the first two had slower links by then, so this
+does not show whether it costs a single station anything. Aggregation
+still works: with several stations downloading, the hardware sent A-MPDUs
+of 4.2 to 4.4 frames on average, against 4.6 to 4.9 without this.
+Downloads ran for 60 s, three times with several stations, those without
+this first. rt2x00 also reported the airtime in the runs with this, with
+airtime fairness switched off in debugfs, which schedules as this alone
+does.
 
 This only acts while a hardware queue is stopped, only in the generic
 handler, and not for stations under airtime fairness; drivers with their
@@ -50,13 +56,15 @@ when they reset the device or recover from a firmware crash.
 A TXQ kept aside can still be unlinked while it waits, when its station
 goes away or into power save: ieee80211_txq_purge() and the power save
 path do that with list_del_init() under active_txq_lock[ac], which also
-guards the list it is kept on. Removing one of two downloading stations
-mid-transfer eight times (low-ACK disassociation by hostapd, station
-delete, the station leaving) gave no warning, the other station kept
-downloading, and pings to a third station had a median under 50 ms after
-each removal; where some were lost, as many voice pings were lost too.
+guards the list it is kept on. With airtime fairness switched off, so
+that TXQs can be kept aside, removing one of two downloading stations
+mid-transfer seven times (low-ACK disassociation by hostapd, station
+delete, the station leaving) gave no warning, and the other station kept
+downloading. The test does not show whether a TXQ was unlinked in the
+short time it is kept aside.
 
-Assisted-by: Claude:claude-opus-5-5
+Assisted-by: Claude:claude-opus-5-6
+Assisted-by: Codex:gpt-6.3-astra
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 ---
  net/mac80211/util.c | 64 ++++++++++++++++++++++++++++++++++++++++-----
