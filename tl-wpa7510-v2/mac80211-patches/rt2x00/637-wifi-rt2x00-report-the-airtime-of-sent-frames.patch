@@ -5,11 +5,11 @@ Subject: [PATCH] wifi: rt2x00: report the airtime of sent frames
 
 mac80211 shares the airtime of an access category between the stations
 with traffic only when the driver reports how much airtime each one
-used. Without it, rt2x00 gets the frames of the stations in schedule
-order until its queue is full, and the station that filled the queue
-goes first again at every wake: while one station downloads, the others
-on the AC hardly get a frame through. With airtime fairness, that
-station gives up its turn once it has used its share.
+used. rt2x00 reports none. Since "wifi: mac80211: keep the place of TXQs
+that find their hw queue stopped", the stations take turns at each wake
+of its queue, which gives a slow station more airtime than a fast one.
+With airtime fairness, a station gives up its turn once it has used its
+share.
 
 rt2800 reports the rate a frame was last sent at in its TX status, and
 rt2x00 already reconstructs the fallback steps before it as the status
@@ -17,58 +17,71 @@ rates. Charge the airtime of those attempts to the frame's station with
 ieee80211_sta_register_airtime(), as mt76x02 does for its TX status,
 and set NL80211_EXT_FEATURE_AIRTIME_FAIRNESS. The station comes from
 the WCID of the status, looked up under RCU as for a status that
-matched no frame; the other rt2x00 drivers do not set it and report
-no airtime.
+matched no frame. rt2800usb gets a TX status only for few of its frames
+(REQUIRE_TXSTATUS_SAMPLING), so it does not set the feature and reports
+no airtime, like the other rt2x00 drivers.
 
 rt2800 sends most frames of a download in A-MPDUs, which share a
 preamble. Its TX status tells whether a frame was sent in an A-MPDU and
 gives every frame of one the packet ID of its first frame, but not where
 it ends. As mt76x02 does, estimate the A-MPDUs as runs of equal statuses
 with equal retries, and charge the frames of a run after the first only
-for their own length, at the rates of their attempts. Packet IDs repeat
-every three entries, so a run also ends after 8 frames, the BA window
-rt2x00 gives the hardware, when its queue is empty and at a status that
-is dropped or missing. Two A-MPDUs in a row to a station can still count
-as one; a failed frame or a status that matched no frame also ends the
-run, so one A-MPDU can count as two. A status that matched no frame is
-not charged, and neither are attempts beyond the four status rates
-rt2x00 records for a frame. Each charged frame costs one or two airtime
-estimates and taking the queue lock of its access category.
+for their own length, at the rates of their attempts. On PCI and SoC
+devices packet IDs repeat every three entries, so a run also ends after
+8 frames, the BA window rt2x00 gives the hardware, when its queue is
+empty and at a status that is dropped or missing. Two A-MPDUs in a row
+to a station can still count as one; a failed frame or a status that
+matched no frame also ends the run, so one A-MPDU can count as two. A
+status that matched no frame is not charged, and neither are attempts
+beyond the four status rates rt2x00 records for a frame. Each charged
+frame costs one or two airtime estimates and taking the queue lock of
+its access category.
 
 On an MT7620 AP (rt2800soc, TP-Link TL-WPA7510 v2) with mac80211 keeping
-the place of TXQs whose hw queue is stopped, an 802.11n station and an
-802.11g one downloading over TCP got 27.3 and 5.8 Mbit/s, 48% and 63% of
-the rate each had alone, and 7.8 and 8.2 Mbit/s, 14% and 88%, with
-airtime fairness switched off in debugfs, which schedules as without
-this: 33.1 Mbit/s in total instead of 16.0. With a second 802.11n
-station downloading too, the total was 30.2 Mbit/s instead of 18.5, and
-the first 802.11n station, the second and the 802.11g one got 27%, 30%
-and 48% of the rate each had alone instead of 11%, 17% and 68%.
-Best-effort pings to an idle station had a median of 25 and 28 ms
-instead of 56 and 52, as the median of the runs' medians. Each case ran
-three times for a minute and each station once alone in the same
-session, at 56.6, 34.6 and 9.3 Mbit/s in that order; rates come from the
-AP's station byte counters. In an earlier test on a build of the same
-code with counters added, charging a preamble for every frame gave the
-first two stations 36% and 63% of the rates they had alone (two runs),
-against 48% and 52% with this (three runs); in its four valid runs with
-several stations downloading under this, the driver estimated 10% to 11%
-fewer A-MPDUs than the hardware's TX_AGG counters gave, and their mean
-size differed by less than 0.1 frames.
+the place of TXQs whose hw queue is stopped, and only the airtime of sent
+frames counted (airtime_flags 1), an 802.11n station and an 802.11g one
+downloading over TCP got 15.7 and 8.8 Mbit/s, 39% and 52% of the rate
+each had alone, and 10.4 and 10.7 Mbit/s, 25% and 63%, with airtime
+fairness switched off in debugfs, which schedules as without this: 24.5
+Mbit/s in total instead of 21.1. With a second 802.11n station
+downloading too, the total was 26.1 Mbit/s instead of 21.9, and the
+first 802.11n station, the second and the 802.11g one got 23%, 26% and
+33% of the rate each had alone instead of 18%, 17% and 44%. Best-effort
+pings to an idle station had a median of 36 and 32 ms instead of 39 and
+42, as the median of the runs' medians. Without either change, measured
+before these runs, the totals were 24.5 and 30.6 Mbit/s, but 55% and 68%
+of those pings were lost, and the answered ones had medians of 1.2 and
+2.1 s. Each case ran three times for a minute and each station once
+alone with airtime_flags 1, at 40.6, 42.4 and 17.0 Mbit/s in that order;
+rates come from the AP's station byte counters.
 
-Assisted-by: Claude:claude-opus-5-5
+Not every frame gets charged: in those runs mac80211 showed 274 to 309
+us of TX airtime per frame for the 802.11g station, 292 when alone, but
+only 42 to 95 with airtime fairness switched off, when it decides
+nothing. A status that does not match the next frame in the queue, as
+when aggregation reorders frames, or that never arrives would explain
+it; neither was counted.
+
+In a test of an earlier version with counters added, charging a preamble
+for every frame gave the 802.11n and the 802.11g station 36% and 63% of
+the rates they had alone (two runs), against 48% and 52% with this
+(three runs); in its four valid runs with several stations downloading,
+the driver estimated 10% to 11% fewer A-MPDUs than the hardware's TX_AGG
+counters gave, and their mean size differed by less than 0.1 frames.
+
+Assisted-by: Claude:claude-opus-5-6
+Assisted-by: Codex:gpt-6.3-astra
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 ---
- .../net/wireless/ralink/rt2x00/rt2800lib.c    | 74 ++++++++++++++++---
+ .../net/wireless/ralink/rt2x00/rt2800lib.c    | 75 ++++++++++++++++---
  .../net/wireless/ralink/rt2x00/rt2800lib.h    |  3 +
- .../net/wireless/ralink/rt2x00/rt2800mmio.c   |  2 +
- .../net/wireless/ralink/rt2x00/rt2x00dev.c    | 38 ++++++++++
+ .../net/wireless/ralink/rt2x00/rt2x00dev.c    | 39 ++++++++++
  .../net/wireless/ralink/rt2x00/rt2x00queue.h  |  3 +
- 5 files changed, 108 insertions(+), 12 deletions(-)
+ 4 files changed, 108 insertions(+), 12 deletions(-)
 
 --- a/drivers/net/wireless/ralink/rt2x00/rt2800lib.c
 +++ b/drivers/net/wireless/ralink/rt2x00/rt2800lib.c
-@@ -1019,6 +1019,9 @@ static bool rt2800_txdone_entry_check(st
+@@ -1049,6 +1049,9 @@
  	return true;
  }
  
@@ -78,7 +91,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  void rt2800_txdone_entry(struct queue_entry *entry, u32 status, __le32 *txwi,
  			 bool match)
  {
-@@ -1106,18 +1109,51 @@ void rt2800_txdone_entry(struct queue_en
+@@ -1136,18 +1139,51 @@
  	if (txdesc.retry)
  		__set_bit(TXDONE_FALLBACK, &txdesc.flags);
  
@@ -140,7 +153,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  }
  EXPORT_SYMBOL_GPL(rt2800_txdone_entry);
  
-@@ -1148,6 +1184,7 @@ static bool rt2800_entry_fetched(struct
+@@ -1309,6 +1345,7 @@
  
  void rt2800_txdone(struct rt2x00_dev *rt2x00dev, unsigned int quota)
  {
@@ -148,7 +161,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  	struct data_queue *queue;
  	struct queue_entry *entry;
  	u32 reg;
-@@ -1173,6 +1210,7 @@ void rt2800_txdone(struct rt2x00_dev *rt
+@@ -1340,6 +1377,7 @@
  		if (unlikely(rt2x00queue_empty(queue))) {
  			rt2x00_dbg(rt2x00dev, "Got TX status for an empty queue %u, dropping\n",
  				   qid);
@@ -156,7 +169,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  			break;
  		}
  
-@@ -1182,6 +1220,7 @@ void rt2800_txdone(struct rt2x00_dev *rt
+@@ -1349,6 +1387,7 @@
  			     !test_bit(ENTRY_DATA_STATUS_PENDING, &entry->flags))) {
  			rt2x00_warn(rt2x00dev, "Data pending for entry %u in queue %u\n",
  				    entry->entry_idx, qid);
@@ -164,7 +177,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  			break;
  		}
  
-@@ -1192,6 +1231,7 @@ void rt2800_txdone(struct rt2x00_dev *rt
+@@ -1359,6 +1398,7 @@
  		if (unlikely(!rt2800_entry_fetched(entry))) {
  			rt2x00_dbg(rt2x00dev, "Dropping TX status for unfetched entry %u in queue %u\n",
  				   entry->entry_idx, qid);
@@ -172,7 +185,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  			continue;
  		}
  
-@@ -1285,6 +1325,7 @@ EXPORT_SYMBOL_GPL(rt2800_txstatus_pendin
+@@ -1457,6 +1497,7 @@
  
  void rt2800_txdone_nostatus(struct rt2x00_dev *rt2x00dev)
  {
@@ -180,7 +193,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  	struct data_queue *queue;
  	struct queue_entry *entry;
  
-@@ -1304,10 +1345,12 @@ void rt2800_txdone_nostatus(struct rt2x0
+@@ -1476,10 +1517,12 @@
  				break;
  
  			if (test_bit(ENTRY_DATA_IO_FAILED, &entry->flags) ||
@@ -195,23 +208,37 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  		}
  	}
  }
-@@ -11943,6 +11986,13 @@ static int rt2800_probe_hw_mode(struct r
+@@ -12125,6 +12168,15 @@
  
  	ieee80211_hw_set(rt2x00dev->hw, MFP_CAPABLE);
  
 +	/*
 +	 * The airtime of sent frames is estimated from their TX status
 +	 * rates, so mac80211 can share the airtime between the stations.
++	 * On USB most frames have no TX status (REQUIRE_TXSTATUS_SAMPLING).
 +	 */
-+	wiphy_ext_feature_set(rt2x00dev->hw->wiphy,
-+			      NL80211_EXT_FEATURE_AIRTIME_FAIRNESS);
++	if (!rt2x00_is_usb(rt2x00dev))
++		wiphy_ext_feature_set(rt2x00dev->hw->wiphy,
++				      NL80211_EXT_FEATURE_AIRTIME_FAIRNESS);
 +
  	SET_IEEE80211_DEV(rt2x00dev->hw, rt2x00dev->dev);
  	SET_IEEE80211_PERM_ADDR(rt2x00dev->hw,
  				rt2800_eeprom_addr(rt2x00dev,
+--- a/drivers/net/wireless/ralink/rt2x00/rt2800lib.h
++++ b/drivers/net/wireless/ralink/rt2x00/rt2800lib.h
+@@ -43,6 +43,9 @@
+ 	u8 max_psdu;
+ 	unsigned int tbtt_tick;
+ 	unsigned int ampdu_factor_cnt[4];
++	u32 tx_ampdu_status;
++	u8 tx_ampdu_retry;
++	u8 tx_ampdu_frames;
+ 	DECLARE_BITMAP(sta_ids, STA_IDS_SIZE);
+ 	struct ieee80211_sta __rcu *wcid_to_sta[STA_IDS_SIZE];
+ };
 --- a/drivers/net/wireless/ralink/rt2x00/rt2x00dev.c
 +++ b/drivers/net/wireless/ralink/rt2x00/rt2x00dev.c
-@@ -381,6 +381,41 @@ static void rt2x00lib_fill_tx_status(str
+@@ -381,6 +381,42 @@
  	}
  }
  
@@ -231,11 +258,12 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 +	u32 airtime;
 +
 +	/*
-+	 * Only the drivers that know the station of a TX status set it
-+	 * (rt2800), and only data queues have an access category, which
-+	 * the queue number is.
++	 * Only data queues have an access category, which the queue number
++	 * is.
 +	 */
-+	if (!sta || qid > QID_AC_BK)
++	if (!sta || qid > QID_AC_BK ||
++	    !wiphy_ext_feature_isset(rt2x00dev->hw->wiphy,
++				     NL80211_EXT_FEATURE_AIRTIME_FAIRNESS))
 +		return;
 +
 +	/*
@@ -253,15 +281,15 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  static void rt2x00lib_clear_entry(struct rt2x00_dev *rt2x00dev,
  				  struct queue_entry *entry)
  {
-@@ -464,6 +499,7 @@ void rt2x00lib_txdone(struct queue_entry
+@@ -515,6 +551,7 @@
  	struct ieee80211_tx_info *tx_info = IEEE80211_SKB_CB(entry->skb);
  	struct skb_frame_desc *skbdesc = get_skb_frame_desc(entry->skb);
  	u8 skbdesc_flags = skbdesc->flags;
 +	struct ieee80211_sta *sta = skbdesc->sta;
- 	unsigned int header_length;
  	bool success;
  
-@@ -547,6 +583,8 @@ void rt2x00lib_txdone(struct queue_entry
+ 	rt2x00lib_txdone_restore_skb(entry);
+@@ -558,6 +595,8 @@
  	 * send the status report back.
  	 */
  	if (!(skbdesc_flags & SKBDESC_NOT_MAC80211)) {
@@ -270,40 +298,28 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  		if (rt2x00_has_cap_flag(rt2x00dev, REQUIRE_TASKLET_CONTEXT))
  			ieee80211_tx_status_skb(rt2x00dev->hw, entry->skb);
  		else
---- a/drivers/net/wireless/ralink/rt2x00/rt2800lib.h
-+++ b/drivers/net/wireless/ralink/rt2x00/rt2800lib.h
-@@ -43,6 +43,9 @@ struct rt2800_drv_data {
- 	u8 max_psdu;
- 	unsigned int tbtt_tick;
- 	unsigned int ampdu_factor_cnt[4];
-+	u32 tx_ampdu_status;
-+	u8 tx_ampdu_retry;
-+	u8 tx_ampdu_frames;
- 	DECLARE_BITMAP(sta_ids, STA_IDS_SIZE);
- 	struct ieee80211_sta __rcu *wcid_to_sta[STA_IDS_SIZE];
- };
 --- a/drivers/net/wireless/ralink/rt2x00/rt2x00queue.h
 +++ b/drivers/net/wireless/ralink/rt2x00/rt2x00queue.h
-@@ -221,6 +221,8 @@ struct rxdone_entry_desc {
+@@ -219,6 +219,8 @@
+  * @TXDONE_FAILURE: Frame was not successfully send
+  * @TXDONE_EXCESSIVE_RETRY: In addition to &TXDONE_FAILURE, the
   *	frame transmission failed due to excessive retries.
-  * @TXDONE_DROPPED: Frame was dropped without a usable transmission
-  *	result.
 + * @TXDONE_SAME_AMPDU: Frame was sent in the same A-MPDU as the frame
 + *	of the status before it.
+  * @TXDONE_DROPPED: Frame was dropped without a usable transmission
+  *	result.
   */
- enum txdone_entry_desc_flags {
- 	TXDONE_UNKNOWN,
-@@ -231,6 +233,7 @@ enum txdone_entry_desc_flags {
+@@ -229,6 +231,7 @@
+ 	TXDONE_FAILURE,
+ 	TXDONE_EXCESSIVE_RETRY,
  	TXDONE_AMPDU,
++	TXDONE_SAME_AMPDU,
  	TXDONE_NO_ACK_REQ,
  	TXDONE_DROPPED,
-+	TXDONE_SAME_AMPDU,
  };
- 
- /**
 --- a/drivers/net/wireless/ralink/rt2x00/rt2800mmio.c
 +++ b/drivers/net/wireless/ralink/rt2x00/rt2800mmio.c
-@@ -385,6 +385,7 @@ EXPORT_SYMBOL_GPL(rt2800mmio_interrupt);
+@@ -385,6 +385,7 @@
   */
  static void rt2800mmio_drop_tx_entries(struct rt2x00_dev *rt2x00dev)
  {
@@ -311,7 +327,7 @@ Signed-off-by: Marco Martins <marcomartins86@gmail.com>
  	struct data_queue *queue;
  	struct queue_entry *entry;
  	bool pending = false;
-@@ -397,6 +398,7 @@ static void rt2800mmio_drop_tx_entries(s
+@@ -396,6 +397,7 @@
  	hrtimer_cancel(&rt2x00dev->txstatus_timer);
  	tasklet_kill(&rt2x00dev->txstatus_tasklet);
  	kfifo_reset(&rt2x00dev->txstatus_fifo);

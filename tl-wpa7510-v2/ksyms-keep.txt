@@ -102,6 +102,7 @@ bitmap_free
 bitmap_zalloc
 bridge_tunnel_header
 broadcast_uevent
+build_skb
 call_rcu
 cancel_delayed_work
 cancel_delayed_work_sync
@@ -675,6 +676,8 @@ of_prop_next_u32
 of_property_read_bool
 of_property_read_variable_u32_array
 page_pool_alloc_frag
+page_pool_alloc_frag_netmem
+page_pool_alloc_netmems
 page_pool_create
 page_pool_destroy
 page_pool_put_unrefed_netmem
@@ -799,6 +802,8 @@ rt2x00lib_set_mac_address
 rt2x00lib_txdone
 rt2x00lib_txdone_noinfo
 rt2x00lib_txdone_nomatch
+rt2x00lib_txdone_sample
+rt2x00lib_txdone_unreported
 rt2x00mac_add_interface
 rt2x00mac_bss_info_changed
 rt2x00mac_conf_tx
@@ -822,6 +827,7 @@ rt2x00mmio_regbusy_read
 rt2x00mmio_rxdone
 rt2x00mmio_uninitialize
 rt2x00queue_get_entry
+rt2x00queue_txstatus_tracked
 rt_sysc_membase
 rtnl_is_locked
 rtnl_lock

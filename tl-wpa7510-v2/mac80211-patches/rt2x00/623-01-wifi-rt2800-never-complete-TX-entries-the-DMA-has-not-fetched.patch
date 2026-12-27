@@ -20,8 +20,8 @@ has not fetched yet, by two paths:
 rt2800mmio_clear_entry() then hands the descriptor back to the CPU
 (TXD_W1_DMA_DONE set) while TX_DTX_IDX still points at it. The DMA engine
 stops there with INT_SOURCE_CSR_TX_COHERENT and sends nothing more, on
-any queue, until the DMA busy watchdog restarts the hardware 5-8 s later.
-Traffic to every client of the radio stops meanwhile.
+any queue, usually until the DMA busy watchdog restarts the hardware
+5-8 s later. Traffic to every client of the radio stops meanwhile.
 
 Seen on an MT7620 AP (TP-Link TL-WPA7510 v2) with 20 ms register
 samples: a station left during a download, the flush timed out the 40
@@ -42,14 +42,16 @@ use, so read the bit under the queue's TX lock, which it holds across
 both. rt2800usb has no get_entry_state(), so nothing changes there.
 
 On that AP a station leaving in the middle of a download corrupted the
-ring in 2 of 2 tries without this. With this and the following
-patches, 12 such departures and 4 low-ACK kicks by hostapd gave no TX
-coherent and no restart, although the DMA engine fell 19 to 57 entries
-behind the driver in 10 of them. It costs one read of a descriptor word
-in coherent memory and one take of the queue's TX lock per TX status
-and per timeout check.
+ring in 2 of 2 tries without this: the TX DMA stopped for 2 s in one,
+and until the watchdog restarted the hardware in the other. With this
+and the following patches, 14 such departures gave no TX coherent and
+no restart, although in 13 of them the device was slow to fetch the 4 to
+58 entries left in the ring, for 0.08 to 2.7 s. It costs one read of a
+descriptor word in coherent memory and one take of the queue's TX lock
+per TX status and per timeout check.
 
 Assisted-by: Claude:claude-opus-5-5
+Assisted-by: Codex:gpt-6.3-astra
 Signed-off-by: Marco Martins <marcomartins86@gmail.com>
 ---
  .../net/wireless/ralink/rt2x00/rt2800lib.c    | 45 +++++++++++++++++++
