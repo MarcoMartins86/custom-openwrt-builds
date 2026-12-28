@@ -6,7 +6,7 @@ powerline. The extender has a MediaTek MT7620A with 2.4 GHz Wi-Fi, an MT7610E fo
 64 MB of memory and 8 MB of flash, and a Broadcom BCM60350 powerline chip with the
 Ethernet socket behind it.
 
-The build pins a [test revision](https://github.com/MarcoMartins86/openwrt/commit/db4dfd76fbbd41cc7166c4704eac80be4a0c1578)
+The build pins a [test revision](https://github.com/MarcoMartins86/openwrt/commit/0795eb0849005bb8f5ae0edbfe220d08b032632c)
 of the [device port](https://github.com/openwrt/openwrt/pull/26820) on OpenWrt main.
 It includes `bcmplcd`, which loads the powerline chip's firmware at every start and
 keeps its settings, and `bcmplc`, which pairs it.
@@ -177,9 +177,10 @@ measured on the device's branch, in bytes:
 | The 2.4 GHz driver counts one preamble for the frames it sends in one A-MPDU, and the airtime of the frames it receives as well (`mac80211-patches/rt2x00/637-…`, `638-…`, [Good to know](#good-to-know)) | 0 | +572 |
 | The 2.4 GHz fixes for a station leaving, a restart and missing reports in their reworked form, and one more kernel export for them (`mac80211-patches/rt2x00/623-…`, `637-…`, `ksyms-keep.txt`, [Good to know](#good-to-know)) | +74 | +240 |
 | A newer OpenWrt, which changed how the 2.4 GHz driver receives; three fixes for what a restart mixes up; six more kernel exports (`mac80211-patches/rt2x00/624-…`, `ksyms-keep.txt`, [Good to know](#good-to-know)) | −178 | +2,392 |
-| **The image now** | **1,984,269** | **2,334,868** |
+| The powerline programs as now proposed to OpenWrt: pairing and cancelling, and a new key, end in a known state or say why not; after a power cut in the middle of saving the pairing, the next save no longer puts it at risk ([Good to know](#good-to-know)); on a newer OpenWrt | −78 | +444 |
+| **The image now** | **1,984,191** | **2,335,312** |
 
-That leaves 1,775,711 bytes, 1.8 MB, for the settings.
+That leaves 1,775,345 bytes, 1.8 MB, for the settings.
 
 Measured and left out, each on its own:
 
@@ -201,7 +202,7 @@ as above. The run keeps the image's package list.
 
 To update the build, set `OPENWRT_COMMIT` in `.env` to the full commit ID of the
 device port. Keep a tag for each pinned commit in the fork, such as
-`builds/tl-wpa7510-v2/db4dfd76fb`, so a fresh clone can still find it after a rebase.
+`builds/tl-wpa7510-v2/0795eb0849`, so a fresh clone can still find it after a rebase.
 
 Check the version in `tools/firmware-utils/Makefile` when updating the pin. Drop each
 patch in `firmware-utils-patches/` once that version includes the fix. When both are
@@ -396,7 +397,11 @@ an install from the web page, which changes it.
   chip, out of Linux's sight), `led [<mac>] [on|off]` (the LEDs of the chip or of another
   adapter; switching them restarts that adapter), `name <name>` (a network key from a network
   name, the same on every adapter set to that name), `key`, `leave`, `pair`, `cancel` and
-  `restart`.
+  `restart`. The chip goes on with a pairing when the extender restarts in the middle of it,
+  and `cancel` ends that one too. After a new key the chip takes about 5 seconds to answer
+  again, which `bcmplc` waits for.
+- **A power cut while `bcmplcd` saves the pairing** can leave `param` and `param.tmp` in
+  `/etc/bcmplcd` as two names of one file. The next save sorts that out.
 - **No LuCI and no package manager**: everything comes with a new image.
 - **kexec and the device tree**: the kernel looks for its device tree right after its own end,
   where the image recipe puts it, and the kernel here has no other way for kexec to hand one
